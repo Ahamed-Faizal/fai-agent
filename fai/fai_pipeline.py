@@ -108,10 +108,11 @@ def prepare_sub(extract, assumptions_file: dict | None, version: int = 1) -> dic
             "payload": payload, "backtest": backtest, "warnings": warnings}
 
 
-def sub_commentary(prep: dict, client=None, model: str = llm.DEFAULT_MODEL, demo: dict | None = None) -> dict:
+def sub_commentary(prep: dict, client=None, model: str = llm.DEFAULT_MODEL, demo: dict | None = None,
+                   effort: str | None = llm.DEFAULT_EFFORT) -> dict:
     """Live Claude (client given) or the pre-written demo commentary, both through the checker."""
     if client is not None:
-        return llm.write_commentary(client, "sub", prep["payload"], chk.check, model=model)
+        return llm.write_commentary(client, "sub", prep["payload"], chk.check, model=model, effort=effort)
     check = chk.check(demo, prep["payload"])
     return {"status": "PASS" if check["status"] == "PASS" else "needs_person", "commentary": demo,
             "check": check, "calls": []}
@@ -165,10 +166,11 @@ def consolidate(packages: list[dict], review: dict, override_by: str | None = No
     return plain(grp.consolidate(packages, mapping(), review, override_by=override_by))
 
 
-def group_commentary(cons: dict, client=None, model: str = llm.DEFAULT_MODEL, demo: dict | None = None) -> dict:
+def group_commentary(cons: dict, client=None, model: str = llm.DEFAULT_MODEL, demo: dict | None = None,
+                     effort: str | None = llm.DEFAULT_EFFORT) -> dict:
     payload = gp.build_payload(cons)
     if client is not None:
-        return llm.write_commentary(client, "grp", payload, chk.check_numbers, model=model)
+        return llm.write_commentary(client, "grp", payload, chk.check_numbers, model=model, effort=effort)
     check = chk.check_numbers(demo, payload)
     return {"status": "PASS" if check["status"] == "PASS" else "needs_person", "commentary": demo,
             "check": check, "calls": []}

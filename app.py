@@ -131,7 +131,8 @@ def sidebar():
                      help="Live Claude writes the commentary now. Demo uses commentary written earlier by Claude "
                           "for this synthetic data. Both go through the same guardrail checker.")
             used = len(S()["llm_calls"])
-            st.caption(f"Model `{secret('FAI_MODEL', llm.DEFAULT_MODEL)}` · live calls this session: "
+            st.caption(f"Model `{secret('FAI_MODEL', llm.DEFAULT_MODEL)}` · effort "
+                       f"`{secret('FAI_EFFORT', llm.DEFAULT_EFFORT)}` · live calls this session: "
                        f"{used}/{MAX_LIVE_CALLS}")
         else:
             st.session_state.mode = "Demo"
@@ -229,9 +230,10 @@ def run_sub(code, extract, assumptions, version):
         st.write(f"Calculated variances, bridges, top drivers and Nov–Dec forecast in "
                  f"{prep['res'].get('runtime_seconds', 0)} s.")
         client = live_client()
-        st.write("Claude is writing the commentary…" if client else "Loading demo commentary…")
+        st.write("Claude is writing the commentary (about 30–90 seconds)…" if client else "Loading demo commentary…")
         try:
             out = P.sub_commentary(prep, client=client, model=secret("FAI_MODEL", llm.DEFAULT_MODEL),
+                                   effort=secret("FAI_EFFORT", llm.DEFAULT_EFFORT),
                                    demo=None if client else P.demo_commentary(code, version))
         except Exception as e:  # API or network error
             box.update(label="Claude could not be reached", state="error")
@@ -526,6 +528,7 @@ def page_cons():
                 st.write("Claude is writing the group commentary…" if client else "Loading demo commentary…")
                 try:
                     out = P.group_commentary(cons, client=client, model=secret("FAI_MODEL", llm.DEFAULT_MODEL),
+                                             effort=secret("FAI_EFFORT", llm.DEFAULT_EFFORT),
                                              demo=None if client else P.demo_commentary(None))
                 except Exception as e:
                     box.update(label="Claude could not be reached", state="error")

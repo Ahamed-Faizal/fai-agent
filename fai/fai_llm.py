@@ -23,6 +23,10 @@ DEFAULT_MODEL = "claude-sonnet-5-5"
 PRICES = {"claude-sonnet-5-5": (2.0, 10.0), "claude-sonnet-5": (2.0, 10.0),
           "claude-opus-5-5": (4.0, 20.0), "claude-haiku-4-5": (1.0, 5.0)}
 MAX_TOKENS = 16000
+# Effort steers how much the model thinks before answering. The default on Sonnet is "high";
+# measured on 4 Dec 2026, "high" used ~13k output tokens and 76 s for one subsidiary.
+# The calculations are already done by code, so "medium" is enough for commentary.
+DEFAULT_EFFORT = "medium"
 
 
 class LLMError(RuntimeError):
@@ -49,9 +53,11 @@ def parse_json(text: str) -> dict:
         raise
 
 
-def _call(client, model, system, messages):
+def _call(client, model, system, messages, effort=DEFAULT_EFFORT):
     t0 = time.perf_counter()
-    resp = client.messages.create(model=model, max_tokens=MAX_TOKENS, system=system, messages=messages)
+    extra = {"output_config": {"effort": effort}} if effort else None
+    resp = client.messages.create(model=model, max_tokens=MAX_TOKENS, system=system, messages=messages,
+                                  extra_body=extra)
     secs = round(time.perf_counter() - t0, 1)
     text = "".join(getattr(b, "text", "") for b in resp.content if getattr(b, "type", "") == "text")
     usage = {"input_tokens": resp.usage.input_tokens, "output_tokens": resp.usage.output_tokens}
@@ -59,7 +65,7 @@ def _call(client, model, system, messages):
 
 
 def write_commentary(client, kind: str, payload: dict, check_fn, model: str = DEFAULT_MODEL,
-                     max_attempts: int = 2) -> dict:
+                     max_attempts: int = 2, effort: str | None = DEFAULT_EFFORT) -> dict:
     """kind: 'sub' or 'grp'. check_fn(commentary, payload) -> {"status", "errors", ...}.
 
     Returns {"status": "PASS" | "needs_person", "commentary", "check", "calls": [...]}.
@@ -72,8 +78,8 @@ def write_commentary(client, kind: str, payload: dict, check_fn, model: str = DE
                  + json.dumps(payload, indent=1, ensure_ascii=False) + "\n</data_package>"}]
     calls, com, check = [], None, None
     for attempt in range(1, max_attempts + 1):
-        text, usage, secs, stop = _call(client, model, system, messages)
-        call = {"attempt": attempt, "model": model, **usage, "seconds": secs,
+        text, usage, secs, stop = _call(client, model, system, messages, effort)
+        call = {"attempt": attempt, "model": model, "effort": effort, **usage, "seconds": secs,
                 "cost_usd": cost_usd(model, usage), "stop_reason": stop}
         try:
             com = parse_json(text)
@@ -84,6 +90,9 @@ def write_commentary(client, kind: str, payload: dict, check_fn, model: str = DE
                                                     "detail": f"output could not be read as the JSON schema ({e})"}]}
         call["check"] = check["status"]
         call["errors"] = len(check.get("errors", []))
+        # keep what the checker found, so failures can be studied and the instructions improved
+        call["error_detail"] = "; ".join(f"{e.get('rule')} @ {e.get('where')}: {e.get('detail')}"
+                                         for e in check.get("errors", [])[:10])
         calls.append(call)
         if check["status"] == "PASS":
             return {"status": "PASS", "commentary": com, "check": check, "calls": calls}
