@@ -64,20 +64,36 @@ def _call(client, model, system, messages, effort=DEFAULT_EFFORT):
     return text, usage, secs, getattr(resp, "stop_reason", None)
 
 
-def write_commentary(client, kind: str, payload: dict, check_fn, model: str = DEFAULT_MODEL,
-                     max_attempts: int = 2, effort: str | None = DEFAULT_EFFORT) -> dict:
-    """kind: 'sub' or 'grp'. check_fn(commentary, payload) -> {"status", "errors", ...}.
+# Wording-only rules: if these are all that is left after the rewrite, one more short pass is allowed.
+# Rules about numbers, directions, reasons and coverage never get the extra pass.
+STYLE_RULES = {"too_long", "too_many_items", "unit_style", "terminology", "plain_language", "missing_title"}
 
-    Returns {"status": "PASS" | "needs_person", "commentary", "check", "calls": [...]}.
-    """
-    system = (PROMPTS / f"fai_{kind}_commentary_system.md").read_text()
+
+def _first_messages(kind: str, payload: dict) -> list:
     task = ("Write the commentary for this subsidiary's YTD MIS/BRM report." if kind == "sub"
             else "Write the commentary for the consolidated group YTD MIS/BRM report.")
-    messages = [{"role": "user", "content": f"{task} Use only the figures in the data package. "
-                 "Return JSON only, in the schema from your instructions.\n\n<data_package>\n"
-                 + json.dumps(payload, indent=1, ensure_ascii=False) + "\n</data_package>"}]
-    calls, com, check = [], None, None
-    for attempt in range(1, max_attempts + 1):
+    return [{"role": "user", "content": f"{task} Use only the figures in the data package. "
+             "Return JSON only, in the schema from your instructions.\n\n<data_package>\n"
+             + json.dumps(payload, indent=1, ensure_ascii=False) + "\n</data_package>"}]
+
+
+def _fix_request(errors: list) -> dict:
+    return {"role": "user", "content": "The FAI checker rejected this commentary. Fix every error below and "
+            "return the full corrected JSON only. Keep everything that was not flagged. For a too_long error, "
+            "shorten that text to well under the limit (drop a clause; keep the numbers).\n\n"
+            + json.dumps(errors[:40], indent=1, ensure_ascii=False)}
+
+
+def _style_only(check: dict) -> bool:
+    errs = check.get("errors", [])
+    return bool(errs) and all(e.get("rule") in STYLE_RULES for e in errs)
+
+
+def _run(client, kind, payload, check_fn, model, effort, messages, max_attempts, attempt0=0):
+    system = (PROMPTS / f"fai_{kind}_commentary_system.md").read_text()
+    calls, com, check, attempt = [], None, None, attempt0
+    while True:
+        attempt += 1
         text, usage, secs, stop = _call(client, model, system, messages, effort)
         call = {"attempt": attempt, "model": model, "effort": effort, **usage, "seconds": secs,
                 "cost_usd": cost_usd(model, usage), "stop_reason": stop}
@@ -96,13 +112,30 @@ def write_commentary(client, kind: str, payload: dict, check_fn, model: str = DE
         calls.append(call)
         if check["status"] == "PASS":
             return {"status": "PASS", "commentary": com, "check": check, "calls": calls}
-        # one rewrite with the checker's findings
-        messages = messages + [
-            {"role": "assistant", "content": text},
-            {"role": "user", "content": "The FAI checker rejected this commentary. Fix every error below and "
-             "return the full corrected JSON only. Keep everything that was not flagged.\n\n"
-             + json.dumps(check.get("errors", [])[:40], indent=1, ensure_ascii=False)}]
-    return {"status": "needs_person", "commentary": com, "check": check, "calls": calls}
+        done = attempt - attempt0
+        # max_attempts tries in total; one extra short pass only when wording is all that is left
+        if done >= max_attempts and not (done == max_attempts and _style_only(check)):
+            return {"status": "needs_person", "commentary": com, "check": check, "calls": calls}
+        messages = messages + [{"role": "assistant", "content": text}, _fix_request(check.get("errors", []))]
+
+
+def write_commentary(client, kind: str, payload: dict, check_fn, model: str = DEFAULT_MODEL,
+                     max_attempts: int = 2, effort: str | None = DEFAULT_EFFORT) -> dict:
+    """kind: 'sub' or 'grp'. check_fn(commentary, payload) -> {"status", "errors", ...}.
+
+    Write -> check -> one rewrite with the checker's findings -> (wording-only issues left: one short extra pass).
+    Returns {"status": "PASS" | "needs_person", "commentary", "check", "calls": [...]}.
+    """
+    return _run(client, kind, payload, check_fn, model, effort, _first_messages(kind, payload), max_attempts)
+
+
+def revise(client, kind: str, payload: dict, commentary: dict, check: dict, check_fn,
+           model: str = DEFAULT_MODEL, effort: str | None = DEFAULT_EFFORT, prev_attempts: int = 0) -> dict:
+    """A person sends a failed draft back to Claude with the checker's findings (one call)."""
+    messages = _first_messages(kind, payload) + [
+        {"role": "assistant", "content": json.dumps(commentary, ensure_ascii=False)},
+        _fix_request(check.get("errors", []))]
+    return _run(client, kind, payload, check_fn, model, effort, messages, 1, attempt0=prev_attempts)
 
 
 def make_client(api_key: str):

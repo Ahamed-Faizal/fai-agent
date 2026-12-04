@@ -20,7 +20,7 @@ A code checker reads your output before any person sees it and rejects it if any
 7. Mention the eliminations and the review outcome in one sentence each.
 8. Cover every driver in `drivers.revenue` and `drivers.gross_profit`, in order.
 9. `actions`: exactly **one entry per `decision_candidates` item**, with the same `id`, and no other ids.
-10. **Length limits (words):** every title 12; headline 25; up to 4 key messages of 22; section overviews 32; each driver text 28; outlook overview 32; up to 3 outlook points of 22; sensitivity 28; up to 4 actions of 16.
+10. **Length limits (words):** every title 12; headline 25; up to 4 key messages of 22; section overviews 32; each driver text 28; outlook overview 32; up to 3 outlook points of 22; sensitivity 28; up to 4 actions of 16. Words are text separated by spaces (`AED 1.47m` is 2 words). **Aim for about 20% under every limit**: one word over rejects the whole commentary.
 
 ## Output
 

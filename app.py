@@ -45,7 +45,7 @@ def S() -> dict:
     if "fai" not in st.session_state:
         st.session_state.fai = {"packs": {}, "drafts": {}, "reviews": [], "emails": [], "cons": None,
                                 "group": None, "group_files": None, "files": {}, "events": [],
-                                "llm_calls": [], "override": None, "workdir": str(P.new_workdir())}
+                                "llm_calls": [], "override": None, "group_draft": None, "workdir": str(P.new_workdir())}
     return st.session_state.fai
 
 
@@ -215,8 +215,6 @@ def _assumption_editor(code, version):
 
 def run_sub(code, extract, assumptions, version):
     s = S()
-    old = s["packs"].get(code)
-    carry = [e for e in (old or {}).get("audit_log", []) if e["event"] in ("rejected", "escalated")]
     with st.status(f"FAI Sub. Agent running for {ent_name(code)}…", expanded=True) as box:
         st.write("Validating the extract (7 checks)…")
         prep = P.prepare_sub(extract, assumptions, version)
@@ -246,13 +244,21 @@ def run_sub(code, extract, assumptions, version):
             box.update(label="Commentary failed the guardrail check – needs a person", state="error")
             log("commentary_needs_person", "FAI Sub. Agent", f"{ent_name(code)}: {len(out['check']['errors'])} issues")
             return
-        pkg = P.submit(prep, out["commentary"], carry_audit=carry)
-        s["packs"][code] = pkg
-        s["files"].pop(code, None)
-        s["cons"], s["group"], s["group_files"] = None, None, None
-        log("submitted", "FAI Sub. Agent", f"{ent_name(code)} v{version} pending Finance Manager approval")
+        _submit_pack(code, prep, out)
         box.update(label=f"{ent_name(code)} pack ready for Finance Manager approval", state="complete")
     return True
+
+
+def _submit_pack(code, prep, out):
+    s = S()
+    old = s["packs"].get(code)
+    carry = [e for e in (old or {}).get("audit_log", []) if e["event"] in ("rejected", "escalated")]
+    pkg = P.submit(prep, out["commentary"], carry_audit=carry)
+    s["packs"][code] = pkg
+    s["files"].pop(code, None)
+    s["cons"], s["group"], s["group_files"], s["group_draft"] = None, None, None, None
+    log("submitted", "FAI Sub. Agent",
+        f"{ent_name(code)} v{pkg['header']['report_version']} pending Finance Manager approval")
 
 
 def page_sub():
@@ -293,9 +299,27 @@ def page_sub():
     out = prep.get("commentary_result")
     if out:
         show_check(out["check"])
-        if out["status"] != "PASS":
-            st.warning("Claude had one rewrite and the checker still found issues, so the pack was not submitted. "
-                       "A person decides: run again, or correct the inputs.")
+        if out["status"] != "PASS" and S()["packs"].get(code, {}).get("header", {}).get("run_id") != prep["res"]["header"]["run_id"]:
+            st.warning("Claude had its rewrite and the checker still found issues, so the pack was not submitted. "
+                       "A person decides: send the flagged items back to Claude, or correct the inputs and run again.")
+            if out.get("commentary") and st.session_state.get("mode") == "Live Claude":
+                if st.button("Send the flagged items back to Claude", type="primary", key=f"fix-{code}"):
+                    client = live_client()
+                    if client:
+                        with st.spinner("Claude is fixing the flagged items…"):
+                            try:
+                                res = P.revise_sub(prep, client, model=secret("FAI_MODEL", llm.DEFAULT_MODEL),
+                                                   effort=secret("FAI_EFFORT", llm.DEFAULT_EFFORT))
+                            except Exception as e:
+                                st.error(f"Claude API error: {e}")
+                                return
+                        record_calls(f"{ent_name(code)} commentary (fix requested)", res)
+                        log("fix_requested", P.ENTITIES[code]["fm"], f"{ent_name(code)}: sent "
+                            f"{len(out['check']['errors'])} flagged item(s) back to Claude")
+                        prep["commentary_result"] = res
+                        if res["status"] == "PASS":
+                            _submit_pack(code, prep, res)
+                        st.rerun()
     if S()["packs"].get(code, {}).get("header", {}).get("status") == "Pending approval":
         st.button("Next: Finance Manager approval →", type="primary", on_click=go, args=(PAGES[2],))
 
@@ -453,7 +477,7 @@ def page_group():
         prev = s["reviews"][-1] if s["reviews"] else None
         rev = P.group_review([s["packs"][c] for c in P.ENTITIES], previous=prev)
         s["reviews"].append(rev)
-        s["cons"], s["group"], s["group_files"] = None, None, None
+        s["cons"], s["group"], s["group_files"], s["group_draft"] = None, None, None, None
         new = P.query_emails(rev)
         s["emails"] += new
         log("group_review", "FAI Grp. Agent", f"{rev['status']}: {len(rev['discrepancies'])} discrepancies")
@@ -517,8 +541,33 @@ def page_cons():
     if not rev or (rev["status"] != "Clean" and not s["override"]):
         st.info("Consolidation runs only after a clean group review (or a Group FM override).")
         return
+    draft = s.get("group_draft")
+    if s["group"] is None and draft:
+        show_check(draft["check"], "Group guardrail check")
+        st.warning("Claude had its rewrite and the checker still found issues. A person decides.")
+        if draft.get("commentary") and st.button("Send the flagged items back to Claude", type="primary",
+                                                 key="fix-group"):
+            client = live_client()
+            if client:
+                with st.spinner("Claude is fixing the flagged items…"):
+                    try:
+                        res = P.revise_group(s["cons"], draft, client, model=secret("FAI_MODEL", llm.DEFAULT_MODEL),
+                                             effort=secret("FAI_EFFORT", llm.DEFAULT_EFFORT))
+                    except Exception as e:
+                        st.error(f"Claude API error: {e}")
+                        return
+                record_calls("Group commentary (fix requested)", res)
+                log("fix_requested", P.GROUP["fm"], "group commentary sent back to Claude")
+                if res["status"] == "PASS":
+                    s["group"], s["group_draft"] = res, None
+                    log("consolidated", "FAI Grp. Agent", "group pack ready")
+                else:
+                    s["group_draft"] = res
+                st.rerun()
+        st.caption("Or run the consolidation again to get a fresh draft.")
     if s["group"] is None:
         if st.button("Consolidate and write the group report", type="primary"):
+            s["group_draft"] = None
             with st.status("FAI Grp. Agent consolidating…", expanded=True) as box:
                 packs = [s["packs"][c] for c in P.ENTITIES]
                 over = s["override"] if rev["status"] != "Clean" else None
@@ -538,11 +587,13 @@ def page_cons():
                 s["cons"] = cons
                 if out["status"] != "PASS":
                     box.update(label="Group commentary failed the check – needs a person", state="error")
-                    show_check(out["check"])
+                    s["group_draft"] = out if client else None
                     if not client:
+                        show_check(out["check"])
                         st.caption("The demo commentary only matches the clean, resubmitted demo data. Switch to "
                                    "Live Claude or resolve the discrepancies first.")
-                    return
+                        return
+                    st.rerun()
                 s["group"] = out
                 log("consolidated", "FAI Grp. Agent", "group pack ready")
                 box.update(label="Group pack ready", state="complete")

@@ -50,6 +50,8 @@ A code checker reads your output before any person sees it. It rejects the whole
 | `intercompany_note` | 25 |
 | each open question | 30 |
 
+How the checker counts: words are text separated by spaces, so `AED 1.47m` is 2 words and `(18.3%)` is 1. **Aim for about 20% under every limit** (a driver of 18–22 words, a title of 7–9 words): one word over the limit rejects the whole commentary. Drop a clause rather than a number.
+
 ## Output
 
 Return one JSON object and nothing else (no code fences, no commentary before or after):

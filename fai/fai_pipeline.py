@@ -118,6 +118,13 @@ def sub_commentary(prep: dict, client=None, model: str = llm.DEFAULT_MODEL, demo
             "check": check, "calls": []}
 
 
+def revise_sub(prep: dict, client, model: str = llm.DEFAULT_MODEL, effort: str | None = llm.DEFAULT_EFFORT) -> dict:
+    """A person sends the failed draft back to Claude with the checker's findings."""
+    prev = prep["commentary_result"]
+    return llm.revise(client, "sub", prep["payload"], prev["commentary"], prev["check"], chk.check,
+                      model=model, effort=effort, prev_attempts=len(prev.get("calls", [])))
+
+
 def submit(prep: dict, commentary: dict, carry_audit: list | None = None) -> dict:
     pkg = wf.submit_for_approval(prep["res"], commentary, prep["forecast"], prep["reasons"])
     if carry_audit:  # rejections from earlier versions count towards the 3-rejection escalation
@@ -174,6 +181,12 @@ def group_commentary(cons: dict, client=None, model: str = llm.DEFAULT_MODEL, de
     check = chk.check_numbers(demo, payload)
     return {"status": "PASS" if check["status"] == "PASS" else "needs_person", "commentary": demo,
             "check": check, "calls": []}
+
+
+def revise_group(cons: dict, previous: dict, client, model: str = llm.DEFAULT_MODEL,
+                 effort: str | None = llm.DEFAULT_EFFORT) -> dict:
+    return llm.revise(client, "grp", gp.build_payload(cons), previous["commentary"], previous["check"],
+                      chk.check_numbers, model=model, effort=effort, prev_attempts=len(previous.get("calls", [])))
 
 
 def render_group(cons: dict, com: dict, check: dict, first_review: dict, emails: list, outdir: Path,
