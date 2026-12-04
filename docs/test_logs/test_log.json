@@ -238,5 +238,17 @@
     "case": "House number style: 1,267,000 -> 1.27m; 968,000 -> 968k; 166,500 -> 167k",
     "result": "PASS",
     "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Live run 4 Dec: a decision may quote its rule-based impact (AED 1.34m revenue YTD)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Live run 4 Dec: margins with two decimals (38.87%) break house style",
+    "result": "PASS",
+    "detail": ""
   }
 ]

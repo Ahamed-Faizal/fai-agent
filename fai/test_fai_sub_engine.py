@@ -387,6 +387,20 @@ def _():
     from fai_format import amt
     assert (amt(1267000), amt(968000), amt(166500), amt(999600)) == ("1.27m", "968k", "167k", "1.00m")
 
+
+@case("Live run 4 Dec: a decision may quote its rule-based impact (AED 1.34m revenue YTD)", "Standard")
+def _():
+    def f(c):
+        c["actions"][2]["action"] = "Add Organic Quinoa to the 2027 budget: AED 1.34m revenue YTD."
+    assert "number_not_in_data" not in rules(mutate(f))
+
+
+@case("Live run 4 Dec: margins with two decimals (38.87%) break house style", "Challenging")
+def _():
+    def f(c):
+        c["executive_summary"]["key_messages"][1] = "Gross margin 30.24% against 32.37% budget."
+    assert "unit_style" in rules(mutate(f))
+
 if __name__ == "__main__":
     w = max(len(r[1]) for r in results)
     for kind, name, status, detail in results:

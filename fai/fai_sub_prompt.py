@@ -35,6 +35,13 @@ def _old_k(x):
 m = k = amt          # every amount is shown in house style (m >= 1m, else k)
 
 
+def r1(x):
+    """Margins and margin changes to one decimal, as the report shows them (house style)."""
+    if isinstance(x, dict):
+        return {k_: r1(v) for k_, v in x.items()}
+    return None if x is None else round(float(x), 1)
+
+
 def pctv(x):
     return None if x is None else round(x * 100, 1)
 
@@ -58,7 +65,7 @@ def build_payload(res: dict, fm_reasons: dict | None = None) -> dict:
                     "variance_m": m(SIGN[key] * v["actual"] - SIGN[key] * v["budget"]),
                     "variance_pct": pctv(None if v["variance_pct"] is None else SIGN[key] * v["variance_pct"]),
                     "direction": v["direction"]}
-    pnl["gp_margin_pct"] = p["gp_margin_pct"]
+    pnl["gp_margin_pct"] = r1(p["gp_margin_pct"])
 
     def sku_driver(t, area):
         s = sku[t["id"]]
@@ -74,8 +81,8 @@ def build_payload(res: dict, fm_reasons: dict | None = None) -> dict:
             d["effects_k"] = {"volume": k(s["revenue_effects"]["volume"]), "price": k(s["revenue_effects"]["price"]),
                               "new_or_lost": k(s["revenue_effects"]["new_or_lost"])}
         else:
-            d["gp_margin_actual"] = s["gp_margin"]["actual"]
-            d["gp_margin_budget"] = s["gp_margin"]["budget"]
+            d["gp_margin_actual"] = r1(s["gp_margin"]["actual"])
+            d["gp_margin_budget"] = r1(s["gp_margin"]["budget"])
             d["gp_actual_m"], d["gp_budget_m"] = m(t["actual"]), m(t["budget"])
             d["effects_k"] = {"price": k(s["gp_effects"]["price"]), "unit_cost": k(s["gp_effects"]["unit_cost"]),
                               "volume": k(s["gp_effects"]["volume"]), "new_or_lost": k(s["gp_effects"]["new_or_lost"])}
@@ -116,7 +123,7 @@ def build_payload(res: dict, fm_reasons: dict | None = None) -> dict:
         "categories": [{"category": c["category"], "revenue_actual_m": m(c["revenue"]["actual"]),
                         "revenue_budget_m": m(c["revenue"]["budget"]), "revenue_variance_k": k(c["revenue"]["variance"]),
                         "revenue_variance_pct": pctv(c["revenue"]["variance_pct"]),
-                        "gp_margin_actual": c["gp_margin"]["actual"], "gp_margin_budget": c["gp_margin"]["budget"],
+                        "gp_margin_actual": r1(c["gp_margin"]["actual"]), "gp_margin_budget": r1(c["gp_margin"]["budget"]),
                         "bridge_k": {kk: k(v) for kk, v in c["revenue_bridge"].items() if kk != "tie_out_diff"}}
                        for c in res["revenue_by_category"]],
         "drivers": {

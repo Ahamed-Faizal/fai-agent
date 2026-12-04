@@ -59,6 +59,16 @@ def allowed_numbers(payload: dict) -> dict:
             unit = node[-1]
             a[unit].add(round(abs(float(node[:-1])), 2 if unit == "m" else 0))
             return
+        if isinstance(node, str):
+            # figures written into text by the code or the Finance Manager, e.g. a decision's impact
+            # "+AED 252k full-year group operating profit" or an assumption "Latest-month run-rate +10%"
+            for mt in M_RE.finditer(node):
+                a["m"].add(round(_num(mt.group(1)), 2))
+            for mt in K_RE.finditer(node):
+                a["k"].add(round(_num(mt.group(1))))
+            for mt in PCT_RE.finditer(node):
+                a["pct"].add(round(_num(mt.group(1)), 3))
+            return
         if isinstance(node, bool) or not isinstance(node, (int, float)):
             return
         v = abs(float(node))
@@ -147,6 +157,10 @@ def style_errors(texts) -> list:
         for mt in K_RE.finditer(text):
             if _num(mt.group(1)) >= 1000:
                 errs.append({"rule": "unit_style", "where": loc, "detail": f"'{mt.group(0)}' is 1m or more: write it in m"})
+        for mt in re.finditer(r"(?<![\w.])\d+\.\d{2,}\s?%", text):
+            if "unrounded" not in text.lower():
+                errs.append({"rule": "unit_style", "where": loc,
+                             "detail": f"'{mt.group(0)}': write percentages with one decimal"})
         if PTS_RE.search(text):
             errs.append({"rule": "unit_style", "where": loc, "detail": "use % for margin changes, not pts"})
         low = text.lower()

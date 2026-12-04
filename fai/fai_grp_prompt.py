@@ -50,7 +50,7 @@ def build_payload(cons: dict) -> dict:
         "group_pnl": {ln: {"actual_m": m(g[ln]["actual"]), "budget_m": m(g[ln]["budget"]),
                            "variance_m": m(g[ln]["variance"]), "variance_pct": pct(g[ln]["variance_pct"]),
                            "direction": g[ln]["direction"]} for ln in LINES},
-        "gp_margin_pct": p["gp_margin_pct"],
+        "gp_margin_pct": {k_: (None if v is None else round(float(v), 1)) for k_, v in p["gp_margin_pct"].items()},
         "entities": {code: {"name": c["entity_name"], "pnl": ents[code],
                             "share_of_group_operating_variance_pct": pct(c["share_of_group_variance"])}
                      for code, c in zip(p["entities"], cons["contribution"])},
