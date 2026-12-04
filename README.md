@@ -6,7 +6,7 @@ An AI agent that automates the month-end FP&A cycle for a multi-entity group: fr
 
 **All data in this repository is synthetic.** Falcon Crest Group, Dune & Date Foods LLC and Mirage Sips FZE are fictional companies.
 
-**Live app:** _add the Streamlit link here after deployment_
+**Live app:** https://fai-agent.streamlit.app/ (no install needed; synthetic data; each visitor gets a private sandbox)
 
 ## What it does
 
