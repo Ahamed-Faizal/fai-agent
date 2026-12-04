@@ -1,0 +1,122 @@
+[
+  {
+    "type": "Standard",
+    "case": "Round 1 finds exactly the 4 planted issues at Mirage Sips",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "IC mismatch pinpoints invoice SI-1100-2610017 for AED 45,000",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Payroll override of AED 12,000 is caught and linked to the audit log",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Consolidation is blocked while discrepancies are open",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Query email lists all 4 items and waits for Group FM approval",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Group FM override consolidates with open items noted",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Round 2 is clean and all 4 issues are marked resolved",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Group revenue = entities less IC elimination; op. result = sum of entities",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Group G&A by group account adds back to entity totals (actual and budget)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "IC reconciliation is nil after resubmission",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Group commentary passes the number check",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Group materiality is 5% and AED 75k: Vehicle & Fleet (AED 68k) not material",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Unapproved package -> G1 fails",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Different reporting period -> G2 fails",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Balance mismatch only (amounts agree) -> G6 fails",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "New unmapped account at Dune & Date Foods -> G5 fails for 1100",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Number changed in commentary after approval -> G4 fails",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "'Operating result ahead of budget' when behind -> G4 fails",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Third rejection escalates to the Group Finance Manager",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Approving a pack that is not pending approval is refused",
+    "result": "PASS",
+    "detail": ""
+  }
+]

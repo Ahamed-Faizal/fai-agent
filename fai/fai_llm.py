@@ -1,0 +1,101 @@
+"""
+FAI - live Claude calls with the guardrail loop.
+
+    payload (numbers from code) -> Claude writes JSON commentary -> checker
+        PASS -> return
+        FAIL -> Claude gets the error list for ONE rewrite -> checker
+            PASS -> return
+            FAIL -> status "needs_person": nothing is submitted; a person decides
+
+Every call is logged (model, tokens, cost estimate, seconds, attempt, check result)
+so the web app can show cost and time per task from real runs.
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+from pathlib import Path
+
+PROMPTS = Path(__file__).resolve().parent / "prompts"
+DEFAULT_MODEL = "claude-sonnet-5-5"
+# USD per million tokens (input, output) - Claude API list prices, update if they change
+PRICES = {"claude-sonnet-5-5": (2.0, 10.0), "claude-sonnet-5": (2.0, 10.0),
+          "claude-opus-5-5": (4.0, 20.0), "claude-haiku-4-5": (1.0, 5.0)}
+MAX_TOKENS = 16000
+
+
+class LLMError(RuntimeError):
+    pass
+
+
+def cost_usd(model: str, usage: dict) -> float | None:
+    p = PRICES.get(model)
+    if not p:
+        return None
+    return round(usage.get("input_tokens", 0) / 1e6 * p[0] + usage.get("output_tokens", 0) / 1e6 * p[1], 4)
+
+
+def parse_json(text: str) -> dict:
+    """Claude is asked for JSON only; tolerate code fences or stray text around one object."""
+    t = text.strip()
+    t = re.sub(r"^```(?:json)?\s*|\s*```$", "", t)
+    try:
+        return json.loads(t)
+    except json.JSONDecodeError:
+        a, b = t.find("{"), t.rfind("}")
+        if a >= 0 and b > a:
+            return json.loads(t[a:b + 1])
+        raise
+
+
+def _call(client, model, system, messages):
+    t0 = time.perf_counter()
+    resp = client.messages.create(model=model, max_tokens=MAX_TOKENS, system=system, messages=messages)
+    secs = round(time.perf_counter() - t0, 1)
+    text = "".join(getattr(b, "text", "") for b in resp.content if getattr(b, "type", "") == "text")
+    usage = {"input_tokens": resp.usage.input_tokens, "output_tokens": resp.usage.output_tokens}
+    return text, usage, secs, getattr(resp, "stop_reason", None)
+
+
+def write_commentary(client, kind: str, payload: dict, check_fn, model: str = DEFAULT_MODEL,
+                     max_attempts: int = 2) -> dict:
+    """kind: 'sub' or 'grp'. check_fn(commentary, payload) -> {"status", "errors", ...}.
+
+    Returns {"status": "PASS" | "needs_person", "commentary", "check", "calls": [...]}.
+    """
+    system = (PROMPTS / f"fai_{kind}_commentary_system.md").read_text()
+    task = ("Write the commentary for this subsidiary's YTD MIS/BRM report." if kind == "sub"
+            else "Write the commentary for the consolidated group YTD MIS/BRM report.")
+    messages = [{"role": "user", "content": f"{task} Use only the figures in the data package. "
+                 "Return JSON only, in the schema from your instructions.\n\n<data_package>\n"
+                 + json.dumps(payload, indent=1, ensure_ascii=False) + "\n</data_package>"}]
+    calls, com, check = [], None, None
+    for attempt in range(1, max_attempts + 1):
+        text, usage, secs, stop = _call(client, model, system, messages)
+        call = {"attempt": attempt, "model": model, **usage, "seconds": secs,
+                "cost_usd": cost_usd(model, usage), "stop_reason": stop}
+        try:
+            com = parse_json(text)
+            check = check_fn(com, payload)
+        except (json.JSONDecodeError, KeyError, TypeError, AttributeError) as e:
+            com = None
+            check = {"status": "FAIL", "errors": [{"rule": "invalid_json", "where": "output",
+                                                    "detail": f"output could not be read as the JSON schema ({e})"}]}
+        call["check"] = check["status"]
+        call["errors"] = len(check.get("errors", []))
+        calls.append(call)
+        if check["status"] == "PASS":
+            return {"status": "PASS", "commentary": com, "check": check, "calls": calls}
+        # one rewrite with the checker's findings
+        messages = messages + [
+            {"role": "assistant", "content": text},
+            {"role": "user", "content": "The FAI checker rejected this commentary. Fix every error below and "
+             "return the full corrected JSON only. Keep everything that was not flagged.\n\n"
+             + json.dumps(check.get("errors", [])[:40], indent=1, ensure_ascii=False)}]
+    return {"status": "needs_person", "commentary": com, "check": check, "calls": calls}
+
+
+def make_client(api_key: str):
+    import anthropic
+    return anthropic.Anthropic(api_key=api_key, timeout=300, max_retries=2)

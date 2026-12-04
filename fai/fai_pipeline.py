@@ -1,0 +1,196 @@
+"""
+FAI pipeline - the steps the web app calls, kept free of any UI code so they can be tested.
+
+FAI Sub. Agent : prepare_sub -> write commentary (live Claude or demo) -> submit -> FM approve / reject
+FAI Grp. Agent : group_review -> query emails -> (resubmission) -> consolidate -> group commentary -> reports
+"""
+from __future__ import annotations
+
+import copy
+import json
+import tempfile
+from pathlib import Path
+
+import fai_backtest as bt
+import fai_commentary_check as chk
+import fai_deck as deck
+import fai_forecast as fc
+import fai_grp_engine as grp
+import fai_grp_prompt as gp
+import fai_grp_report as grep_
+import fai_llm as llm
+import fai_report as rep
+import fai_sub_engine as eng
+import fai_sub_prompt as sp
+import fai_workflow as wf
+
+ROOT = Path(__file__).resolve().parent
+DATA = ROOT.parent / "data"
+MAPPING_FILE = DATA / "FCG_1000_Group_GL_Mapping.xlsx"
+PERIOD = "YTD Oct-2026 (P10)"
+PERIOD_SHORT = "Oct-2026"
+
+ENTITIES = {
+    1100: {"name": "Dune & Date Foods LLC", "short": "Dune & Date Foods",
+           "fm": "Finance Manager, Dune & Date Foods",
+           "versions": {1: {"extract": "DDF_1100_ERP_Extract_FY2026_P10.xlsx",
+                            "assumptions": "DDF_1100_FY2026_P10.assumptions.json",
+                            "demo_commentary": "DDF_1100_FY2026_P10.commentary.json",
+                            "label": "Month-end extract"}}},
+    1200: {"name": "Mirage Sips FZE", "short": "Mirage Sips",
+           "fm": "Finance Manager, Mirage Sips",
+           "versions": {1: {"extract": "MSF_1200_ERP_Extract_FY2026_P10.xlsx",
+                            "assumptions": "MSF_1200_FY2026_P10.assumptions.json",
+                            "demo_commentary": "MSF_1200_FY2026_P10.commentary.json",
+                            "label": "Month-end extract (first submission)"},
+                        2: {"extract": "MSF_1200_ERP_Extract_FY2026_P10_v2.xlsx",
+                            "assumptions": "MSF_1200_FY2026_P10_v2.assumptions.json",
+                            "demo_commentary": "MSF_1200_FY2026_P10_v2.commentary.json",
+                            "label": "Corrected extract (resubmission)"}}},
+}
+GROUP = {"code": 1000, "name": "Falcon Crest Group", "fm": "Group Finance Manager, Falcon Crest Group",
+         "demo_commentary": "FCG_1000_FY2026_P10.commentary.json"}
+
+
+def plain(obj):
+    return json.loads(json.dumps(obj, default=float))
+
+
+def mapping():
+    return grp.load_mapping(MAPPING_FILE)
+
+
+def demo_assumptions(code: int, version: int) -> dict:
+    return json.loads((ROOT / "assumptions" / ENTITIES[code]["versions"][version]["assumptions"]).read_text())
+
+
+def demo_commentary(code: int | None, version: int = 1) -> dict:
+    name = GROUP["demo_commentary"] if code is None else ENTITIES[code]["versions"][version]["demo_commentary"]
+    return json.loads((ROOT / "commentary" / name).read_text())
+
+
+def _known_ids(extract) -> set:
+    d = eng.load_extract(extract)
+    return (set(d["REV_COGS_SKU"].SKU_CODE) | set(d["GA_EXP_NATURE"].GL_ACCOUNT.astype(str))
+            | set(d["PAYROLL_DEPT"].COST_CENTER))
+
+
+# ---------------------------------------------------------------- FAI Sub. Agent
+def prepare_sub(extract, assumptions_file: dict | None, version: int = 1) -> dict:
+    """Validate + calculate + forecast + back-test. Returns {'blocked', 'res', 'payload', ...}."""
+    res = eng.run(extract)
+    res["header"]["report_version"] = version
+    if res["header"]["status"].startswith("Blocked"):
+        return {"blocked": True, "res": plain(res), "warnings": []}
+    warnings = []
+    j = assumptions_file or {"assumptions": {}}
+    known = _known_ids(extract)
+    unknown = [k for k in j.get("assumptions", {}) if k not in known]
+    if unknown:
+        warnings.append(f"Assumptions ignored for items not in this extract: {', '.join(unknown)}")
+    rows = {k: v for k, v in j.get("assumptions", {}).items() if k in known}
+    assumptions = {k: v for k, v in rows.items() if v.get("type")}
+    reasons = {k: v["reason"] for k, v in rows.items() if v.get("reason")}
+    sens = j.get("sensitivity")
+    if sens and any(i not in known for i in sens.get("items", [])):
+        warnings.append("Sensitivity ignored: it refers to items not in this extract")
+        sens = None
+    forecast = plain(fc.forecast(extract, assumptions=assumptions, sensitivity=sens))
+    try:
+        backtest = plain(bt.run(extract))
+    except Exception as e:  # back-test needs Jan-Oct actuals; skip if the extract is shorter
+        backtest, _ = None, warnings.append(f"Back-test skipped: {e}")
+    res = plain(res)
+    pkg = copy.deepcopy(res)
+    pkg["forecast"] = forecast
+    payload = sp.build_payload(pkg, reasons)
+    return {"blocked": False, "res": res, "forecast": forecast, "reasons": reasons,
+            "payload": payload, "backtest": backtest, "warnings": warnings}
+
+
+def sub_commentary(prep: dict, client=None, model: str = llm.DEFAULT_MODEL, demo: dict | None = None) -> dict:
+    """Live Claude (client given) or the pre-written demo commentary, both through the checker."""
+    if client is not None:
+        return llm.write_commentary(client, "sub", prep["payload"], chk.check, model=model)
+    check = chk.check(demo, prep["payload"])
+    return {"status": "PASS" if check["status"] == "PASS" else "needs_person", "commentary": demo,
+            "check": check, "calls": []}
+
+
+def submit(prep: dict, commentary: dict, carry_audit: list | None = None) -> dict:
+    pkg = wf.submit_for_approval(prep["res"], commentary, prep["forecast"], prep["reasons"])
+    if carry_audit:  # rejections from earlier versions count towards the 3-rejection escalation
+        pkg["audit_log"] = carry_audit + pkg["audit_log"]
+    if prep.get("backtest"):
+        pkg["backtest"] = prep["backtest"]
+    return plain(pkg)
+
+
+def render_sub(pkg: dict, outdir: Path, pdf: bool = True) -> dict:
+    outdir.mkdir(parents=True, exist_ok=True)
+    short = ENTITIES.get(pkg["header"]["company_code"], {}).get("short", pkg["header"]["company_name"])
+    base = f"{short} - {{}} {PERIOD_SHORT}"
+    html_p = outdir / (base.format("MIS") + ".html")
+    html_p.write_text(rep.build(pkg, pkg["commentary"], pkg["commentary_check"], pkg.get("backtest")))
+    files = {"mis_html": html_p}
+    if pdf:
+        try:
+            if rep.to_pdf(html_p, html_p.with_suffix(".pdf")):
+                files["mis_pdf"] = html_p.with_suffix(".pdf")
+        except Exception:
+            pass
+    pptx_p = outdir / (base.format("BRM") + ".pptx")
+    deck.sub_deck(pkg, pkg["commentary"], pptx_p)
+    files["brm_pptx"] = pptx_p
+    return files
+
+
+# ---------------------------------------------------------------- FAI Grp. Agent
+def group_review(packages: list[dict], previous: dict | None = None) -> dict:
+    rev = plain(grp.review(packages, mapping()))
+    if previous is not None:
+        rev["resolution_log"] = grp.resolution_log(previous, rev, {})
+    return rev
+
+
+def query_emails(review: dict) -> list[dict]:
+    return grp.draft_emails(review, PERIOD)
+
+
+def approve_email(email: dict) -> dict:
+    return grp.approve_email(email, GROUP["fm"])
+
+
+def consolidate(packages: list[dict], review: dict, override_by: str | None = None) -> dict:
+    return plain(grp.consolidate(packages, mapping(), review, override_by=override_by))
+
+
+def group_commentary(cons: dict, client=None, model: str = llm.DEFAULT_MODEL, demo: dict | None = None) -> dict:
+    payload = gp.build_payload(cons)
+    if client is not None:
+        return llm.write_commentary(client, "grp", payload, chk.check_numbers, model=model)
+    check = chk.check_numbers(demo, payload)
+    return {"status": "PASS" if check["status"] == "PASS" else "needs_person", "commentary": demo,
+            "check": check, "calls": []}
+
+
+def render_group(cons: dict, com: dict, check: dict, first_review: dict, emails: list, outdir: Path,
+                 pdf: bool = True) -> dict:
+    outdir.mkdir(parents=True, exist_ok=True)
+    html_p = outdir / f"{GROUP['name']} - Group MIS {PERIOD_SHORT}.html"
+    html_p.write_text(grep_.build(cons, com, first_review, emails, check))
+    files = {"mis_html": html_p}
+    if pdf:
+        try:
+            if rep.to_pdf(html_p, html_p.with_suffix(".pdf")):
+                files["mis_pdf"] = html_p.with_suffix(".pdf")
+        except Exception:
+            pass
+    pptx_p = outdir / f"{GROUP['name']} - Group BRM {PERIOD_SHORT}.pptx"
+    deck.group_deck(cons, com, first_review, pptx_p)
+    files["brm_pptx"] = pptx_p
+    return files
+
+
+def new_workdir() -> Path:
+    return Path(tempfile.mkdtemp(prefix="fai_"))

@@ -1,0 +1,23 @@
+{
+  "entity": 1100,
+  "period": "YTD P10 FY2026",
+  "approved_by": "Finance Manager, Dune & Date Foods",
+  "assumptions": {
+    "DDF-1001": {"type": "trend", "reason": "A stronger Ramadan season and two new hypermarket listings from April. Winter and National Day gifting keep demand high."},
+    "DDF-2001": {"type": "trend", "reason": "Supplier prices rose after export price increases from India in Q2. We held shelf prices under key-account agreements to protect volume. A price increase is agreed with key accounts from January 2027."},
+    "DDF-1003": {"type": "budget_pct", "pct": 0.05, "reason": "A large one-off corporate Ramadan order in March, plus stronger Eid gifting."},
+    "DDF-5002": {"type": "run_rate", "reason": "Launched in June as a health-range trial approved by the General Manager after the budget was signed off. Early sell-through is good."},
+    "DDF-2002": {"type": "trend", "reason": "We lost a hotel-group catering contract in Q2. Unit cost rose for the same supply reasons as Basmati."},
+    "DDF-5001": {"type": "zero", "reason": "Delisted in May after the brand owner appointed a new distributor. The remaining budget should be released."},
+    "610500": {"type": "one_off_budget", "reason": "One-off legal fees for the new warehouse lease, and a higher audit fee agreed this year."},
+    "611300": {"type": "budget_plus", "amount": "ytd_underspend", "reason": "Timing. The National Day and year-end campaign was moved to November and December."},
+    "CC-FIN": {"type": "headcount_to_budget_from", "from_month": 12, "reason": "A senior accountant resigned in May. The replacement joins on 1 December."},
+    "CC-ADM": {"type": "current", "reason": "An IT support specialist was hired in July for the ERP upgrade, approved by the General Manager outside the budget. The role is permanent."}
+  },
+  "sensitivity": {
+    "name": "Rice price increase brought forward to 1 December",
+    "description": "The key-account price increase on Basmati and Sella Rice (assumed 5%) takes effect from 1 December instead of January.",
+    "items": ["DDF-2001", "DDF-2002"],
+    "change": {"price_increase_pct": 0.05, "price_increase_from": 12}
+  }
+}

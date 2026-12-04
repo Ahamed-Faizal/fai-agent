@@ -1,0 +1,68 @@
+{
+  "entity": 1200,
+  "period": "YTD P10 FY2026",
+  "approved_by": "Finance Manager, Mirage Sips",
+  "assumptions": {
+    "MSB-5003": {
+      "type": "run_rate",
+      "uplift_pct": 0.1,
+      "reason": "Launched in June after a strong trial in petrol-station convenience stores. The Board approved it in May, after the budget was signed off."
+    },
+    "MSB-3001": {
+      "type": "trend",
+      "reason": "A competitor cut prices through the summer. We matched with promotions in July and August but still lost share in supermarkets."
+    },
+    "MSB-4002": {
+      "type": "trend",
+      "reason": "We were delisted by one convenience-store chain in March."
+    },
+    "MSB-3002": {
+      "type": "trend",
+      "reason": "The same competitor price cuts as Cola Classic."
+    },
+    "MSB-2003": {
+      "type": "trend",
+      "reason": "A successful Ramadan promotion, and a new school-canteen supply contract from September."
+    },
+    "MSB-1001": {
+      "type": "price_to_budget_from",
+      "from_month": 11,
+      "reason": "Plastic bottle and cap costs rose in Q2. Summer price promotions to defend share ended in October."
+    },
+    "71130": {
+      "type": "budget",
+      "reason": "The Karak Chai launch campaign, approved by the Board with the launch but not in the original budget."
+    },
+    "71020": {
+      "type": "budget",
+      "reason": "Longer production runs and extra cooling during the summer peak."
+    },
+    "BV-PLANT": {
+      "type": "no_overtime",
+      "reason": "Overtime covered the summer peak and the line 2 breakdown. It stopped in September."
+    },
+    "BV-SALES": {
+      "type": "current",
+      "reason": "Two key-account managers were hired in April for the Karak Chai launch, approved by the Board."
+    },
+    "BV-LOGS": {
+      "type": "current",
+      "reason": "An extra driver was hired for the new school-canteen deliveries, approved by the General Manager."
+    },
+    "71070": {
+      "type": "one_off_budget",
+      "reason": "Unplanned repairs on bottling line 2 in July. Small repair invoices had been booked to Sundry Expenses by mistake and are now reclassified."
+    }
+  },
+  "sensitivity": {
+    "name": "Carbonates volume recovers to budget",
+    "description": "Cola Classic and Lemon-Lime Soda volumes return to budget in November and December, at YTD prices and costs.",
+    "items": [
+      "MSB-3001",
+      "MSB-3002"
+    ],
+    "change": {
+      "type": "volume_to_budget"
+    }
+  }
+}

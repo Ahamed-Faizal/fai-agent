@@ -1,0 +1,242 @@
+[
+  {
+    "type": "Standard",
+    "case": "All 7 validation checks pass on both extracts",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Revenue ties to sum of SKU lines (both entities)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Price + volume + mix + new/lost = revenue variance",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "GP bridge (price, unit cost, volume, new/lost) = GP variance",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Operating result = GP - G&A - payroll",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Materiality counts match the manual (Mirage Sips)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Top-5 cap applied and ranked by absolute AED variance",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Unbudgeted and discontinued items always explained",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Borderline -5.0% Finance payroll judged on unrounded value",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Direction wording matches sign (no contradictions)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Local IC records reported as-is (gap is for FAI Grp. Agent)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Output is valid JSON with header, status Draft",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Wrong company code on one row -> run blocked (check 1)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Blank revenue amount -> run blocked (check 3)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Text in a G&A amount -> run blocked (check 3)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Payroll total not tying to components -> run blocked (check 4)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "IC invoice changed vs revenue line -> run blocked (check 5)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "IC balance not matching open invoices -> run blocked (check 6)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Duplicate G&A row -> run blocked (check 3)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Missing sheet -> clear error, no report",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Checker passes the sample Dune & Date Foods commentary",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Checker catches an invented number (AED 1.95m)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Checker catches a recalculated total (rice unit cost AED 1.33m)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Checker catches a direction contradiction (adverse called favourable)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Checker catches 'ahead of budget' on a line that is behind",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Checker catches an invented business reason",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Checker catches a wrong full-year outlook number (AED 8.75m)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Checker catches an outlook that says 'ahead of budget' when it is behind",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Checker catches a missing outlook when a forecast exists",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Checker rejects a driver comment over the word limit (C-suite brevity)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Checker catches a skipped top driver",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Checker catches a 'to confirm' driver with no FM question",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "CFO rule: amounts of 1m or more must be in m (AED 1630k rejected)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "CFO rule: amounts below 1m must be in k (AED 0.16m rejected)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "CFO rule: margin change in % not pts",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "CFO rule: 'operating profit', not 'operating result'",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "CFO rule: unclear wording 'unit costs cost' rejected",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "CFO rule: decisions only from the rule-based list",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "CFO rule: large move below 5% (Sales & Marketing AED 165k) must be mentioned",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "House number style: 1,267,000 -> 1.27m; 968,000 -> 968k; 166,500 -> 167k",
+    "result": "PASS",
+    "detail": ""
+  }
+]

@@ -1,0 +1,98 @@
+[
+  {
+    "type": "Standard",
+    "case": "Latest estimate = YTD actual + forecast on every line (both entities)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Forecast YTD actuals agree with the calculation engine",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Forecast covers Nov-Dec only after a P10 close",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Discontinued pasta SKU forecast at zero",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Without FM input the pasta SKU is auto-detected as discontinued",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Quinoa run-rate = October quantity for each forecast month",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Gift tray forecast = budget volume +5%",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Finance headcount back to budget in December only",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Marketing catch-up = Nov-Dec budget + YTD underspend",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Rice sensitivity = 5% of December rice revenue",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Carbonates sensitivity moves volume to budget, at YTD margin",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Group latest estimate = sum of entity LEs; IC elimination AED 540k",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Back-test: FAI beats budget-as-forecast on operating result and SKU revenue",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Assumption on an unknown item is refused",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Unknown assumption type is refused",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Forecast from an earlier close (P07) covers Aug-Dec and still ties",
+    "result": "PASS",
+    "detail": ""
+  }
+]

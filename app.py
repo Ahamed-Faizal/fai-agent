@@ -1,0 +1,612 @@
+"""
+FAI (Finance AI) - web app for the Create AI Agents Championship.
+
+Code calculates, Claude interprets, people approve.
+All data is SYNTHETIC: Falcon Crest Group, Dune & Date Foods LLC and Mirage Sips FZE are fictional.
+Each browser session is its own sandbox; nothing is shared between visitors.
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "fai"))
+
+import fai_decisions as dec  # noqa: E402
+import fai_llm as llm  # noqa: E402
+import fai_pipeline as P  # noqa: E402
+import fai_sub_prompt as sp  # noqa: E402
+import fai_workflow as wf  # noqa: E402
+from fai_format import aed  # noqa: E402
+
+st.set_page_config(page_title="FAI – Finance AI", page_icon="📊", layout="wide")
+
+MAX_LIVE_CALLS = 12          # per browser session; the Anthropic spend limit is the hard cap
+PAGES = ["Overview", "1 · Run FAI Sub. Agent", "2 · Finance Manager approval", "3 · Group review & queries",
+         "4 · Consolidation & group reports", "5 · Execution log"]
+MIME = {"pdf": "application/pdf", "html": "text/html",
+        "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation"}
+
+
+# ------------------------------------------------------------------ state & helpers
+def secret(name, default=None):
+    try:
+        return st.secrets.get(name, default)
+    except Exception:
+        return default
+
+
+def S() -> dict:
+    if "fai" not in st.session_state:
+        st.session_state.fai = {"packs": {}, "drafts": {}, "reviews": [], "emails": [], "cons": None,
+                                "group": None, "group_files": None, "files": {}, "events": [],
+                                "llm_calls": [], "override": None, "workdir": str(P.new_workdir())}
+    return st.session_state.fai
+
+
+def log(event, by, detail):
+    S()["events"].append({"at": wf.now(), "event": event, "by": by, "detail": detail})
+
+
+def go(page):
+    """Navigate on the next run (a widget's own key cannot be changed after it is drawn)."""
+    st.session_state["_goto"] = page
+
+
+@st.cache_resource(show_spinner=False)
+def get_client(api_key: str):
+    return llm.make_client(api_key)
+
+
+def live_client():
+    """Claude client when live mode is on and the session still has call budget, else None (demo)."""
+    if st.session_state.get("mode", "Demo") != "Live Claude":
+        return None
+    if len(S()["llm_calls"]) + 2 > MAX_LIVE_CALLS:
+        st.warning(f"This session has used its {MAX_LIVE_CALLS} live Claude calls. Using demo commentary.")
+        return None
+    return get_client(secret("ANTHROPIC_API_KEY"))
+
+
+def record_calls(task, result):
+    for c in result.get("calls", []):
+        S()["llm_calls"].append({"at": wf.now(), "task": task, **c})
+
+
+def ent_name(code):
+    return P.ENTITIES[code]["short"]
+
+
+def status_of(code):
+    p = S()["packs"].get(code)
+    return p["header"]["status"] if p else "Not run"
+
+
+def chip(status):
+    colour = {"Approved": "green", "Pending approval": "orange", "Rejected": "red", "Clean": "green",
+              "Discrepancies found": "red", "Not run": "gray"}.get(status, "violet")
+    return f":{colour}-badge[{status}]"
+
+
+def money(x, signed=False):
+    return aed(x, signed=signed) if x is not None else "–"
+
+
+def downloads(files: dict, key: str):
+    cols = st.columns(len(files))
+    for col, (kind, path) in zip(cols, files.items()):
+        p = Path(path)
+        label = {"mis_pdf": "MIS report (PDF)", "mis_html": "MIS report (HTML)",
+                 "brm_pptx": "BRM deck (PowerPoint)"}[kind]
+        col.download_button(label, p.read_bytes(), file_name=p.name, mime=MIME[p.suffix[1:]],
+                            key=f"dl-{key}-{kind}")
+    if "mis_pdf" not in files:
+        st.caption("PDF export is not available on this server: open the HTML report and use Print → Save as PDF.")
+
+
+def show_check(check, title="Guardrail check"):
+    if check["status"] == "PASS":
+        st.success(f"{title}: PASS – {check.get('numbers_checked', 0)} numbers traced to the calculated data.")
+    else:
+        st.error(f"{title}: FAIL – {len(check.get('errors', []))} issue(s). Nothing is submitted until fixed.")
+        st.dataframe(pd.DataFrame(check["errors"]), hide_index=True)
+
+
+# ------------------------------------------------------------------ sidebar
+def sidebar():
+    has_key = bool(secret("ANTHROPIC_API_KEY"))
+    with st.sidebar:
+        st.markdown("## 📊 FAI · Finance AI")
+        st.caption("Month-end MIS, BRM and consolidation agent. **Synthetic demo data – fictional companies.**")
+        st.radio("Go to", PAGES, key="page")
+        st.divider()
+        st.markdown("**Commentary writer**")
+        if has_key:
+            st.radio("Mode", ["Live Claude", "Demo"], key="mode", label_visibility="collapsed",
+                     help="Live Claude writes the commentary now. Demo uses commentary written earlier by Claude "
+                          "for this synthetic data. Both go through the same guardrail checker.")
+            used = len(S()["llm_calls"])
+            st.caption(f"Model `{secret('FAI_MODEL', llm.DEFAULT_MODEL)}` · live calls this session: "
+                       f"{used}/{MAX_LIVE_CALLS}")
+        else:
+            st.session_state.mode = "Demo"
+            st.caption("Demo mode (no API key configured): pre-written commentary, same guardrail checks.")
+        st.divider()
+        st.markdown("**Status**")
+        for code in P.ENTITIES:
+            v = S()["packs"].get(code, {}).get("header", {}).get("report_version")
+            st.markdown(f"{ent_name(code)}{f' v{v}' if v else ''}: {chip(status_of(code))}")
+        rev = S()["reviews"][-1]["status"] if S()["reviews"] else "Not run"
+        st.markdown(f"Group review: {chip(rev)}")
+        st.markdown(f"Consolidation: {chip('Approved' if S()['group'] else 'Not run').replace('Approved', 'Done')}")
+        st.divider()
+        if st.button("Restart demo"):
+            del st.session_state.fai
+            st.rerun()
+
+
+# ------------------------------------------------------------------ pages
+def page_overview():
+    st.title("FAI – Finance AI")
+    st.markdown("#### From ERP extract to an approved, consolidated board pack – with people in control.")
+    st.info("All companies and figures here are **synthetic** (Falcon Crest Group, Dune & Date Foods LLC, "
+            "Mirage Sips FZE). Each visitor gets a private sandbox; use **Restart demo** to begin again.")
+    c1, c2 = st.columns([3, 2])
+    with c1:
+        st.graphviz_chart("""
+digraph {
+  rankdir=LR; node [shape=box style="rounded,filled" fillcolor="#eef3f8" fontname="Helvetica" fontsize=10];
+  edge [fontname="Helvetica" fontsize=9];
+  erp [label="ERP extract\\n(actual vs budget)" fillcolor="#ffffff"];
+  sub [label="FAI Sub. Agent\\nvalidate · calculate · forecast\\nClaude commentary · checker"];
+  fm [label="Subsidiary FM\\napprove / edit / reject" fillcolor="#fff4d6"];
+  grp [label="FAI Grp. Agent\\nchecks G1–G6"];
+  q [label="Query email\\nGroup FM approves" fillcolor="#fff4d6"];
+  cons [label="Consolidate\\nIC elimination\\nGroup commentary"];
+  out [label="MIS (PDF) + BRM (PowerPoint)\\naudit log" fillcolor="#e5f4e4"];
+  erp -> sub -> fm -> grp; grp -> q [label="issues"]; q -> erp [label="resubmit"];
+  grp -> cons [label="clean"]; cons -> out;
+}""")
+    with c2:
+        st.markdown("""
+**Principle:** code calculates, Claude interprets, people approve.
+
+- **Python engine** does every number: variances, price/volume/mix bridges, materiality, top 5 drivers, forecast.
+- **Claude** writes the commentary from those numbers only.
+- **A checker** rejects any number, direction word or reason that is not in the data – one rewrite, then a person decides.
+- **People approve** every pack and every query email.
+
+**Materiality:** subsidiary 5% AND AED 50k · group 5% AND AED 75k.
+""")
+    st.divider()
+    st.markdown("### Try it in 5 minutes")
+    st.markdown("""
+1. **Run FAI Sub. Agent** for *Dune & Date Foods* and for *Mirage Sips* (first submission).
+2. **Finance Manager approval** – review each pack, download the MIS and BRM, approve.
+   For Mirage Sips, the *demo helper* applies two manual edits a Finance Manager might make.
+3. **Group review** – FAI Grp. Agent finds discrepancies, blocks consolidation and drafts a query email; approve it.
+4. Load the **corrected Mirage Sips extract**, approve it again, and re-run the group review – now clean.
+5. **Consolidate** and download the group MIS and BRM. See cost and time per step in the **Execution log**.
+""")
+    st.button("Start: run FAI Sub. Agent →", type="primary", on_click=go, args=(PAGES[1],))
+
+
+def _assumption_editor(code, version):
+    j = P.demo_assumptions(code, version)
+    rows = [{"Item id": k, "Forecast assumption": v.get("type", ""), "Finance Manager reason": v.get("reason", "")}
+            for k, v in j["assumptions"].items()]
+    st.caption("The Finance Manager's typed forecast assumptions and reasons for material variances. Claude may "
+               "only use these reasons – it never invents one. You can edit the reasons.")
+    edited = st.data_editor(pd.DataFrame(rows), hide_index=True,
+                            disabled=["Item id", "Forecast assumption"], key=f"assump-{code}-{version}")
+    for _, r in edited.iterrows():
+        txt = r["Finance Manager reason"]
+        j["assumptions"][r["Item id"]]["reason"] = txt.strip() if isinstance(txt, str) else ""
+    if j.get("sensitivity"):
+        st.caption(f"Sensitivity: **{j['sensitivity']['name']}** – {j['sensitivity']['description']}")
+    return j
+
+
+def run_sub(code, extract, assumptions, version):
+    s = S()
+    old = s["packs"].get(code)
+    carry = [e for e in (old or {}).get("audit_log", []) if e["event"] in ("rejected", "escalated")]
+    with st.status(f"FAI Sub. Agent running for {ent_name(code)}…", expanded=True) as box:
+        st.write("Validating the extract (7 checks)…")
+        prep = P.prepare_sub(extract, assumptions, version)
+        if prep["blocked"]:
+            box.update(label="Stopped: the extract failed validation", state="error")
+            s["drafts"][code] = prep
+            log("run_blocked", "FAI Sub. Agent", f"{ent_name(code)}: validation failed")
+            return
+        for w in prep["warnings"]:
+            st.write(f"⚠️ {w}")
+        st.write(f"Calculated variances, bridges, top drivers and Nov–Dec forecast in "
+                 f"{prep['res'].get('runtime_seconds', 0)} s.")
+        client = live_client()
+        st.write("Claude is writing the commentary…" if client else "Loading demo commentary…")
+        try:
+            out = P.sub_commentary(prep, client=client, model=secret("FAI_MODEL", llm.DEFAULT_MODEL),
+                                   demo=None if client else P.demo_commentary(code, version))
+        except Exception as e:  # API or network error
+            box.update(label="Claude could not be reached", state="error")
+            st.error(f"Claude API error: {e}. Try again, or switch to Demo mode in the sidebar.")
+            return
+        record_calls(f"{ent_name(code)} commentary", out)
+        prep["commentary_result"] = out
+        s["drafts"][code] = prep
+        if out["status"] != "PASS":
+            box.update(label="Commentary failed the guardrail check – needs a person", state="error")
+            log("commentary_needs_person", "FAI Sub. Agent", f"{ent_name(code)}: {len(out['check']['errors'])} issues")
+            return
+        pkg = P.submit(prep, out["commentary"], carry_audit=carry)
+        s["packs"][code] = pkg
+        s["files"].pop(code, None)
+        s["cons"], s["group"], s["group_files"] = None, None, None
+        log("submitted", "FAI Sub. Agent", f"{ent_name(code)} v{version} pending Finance Manager approval")
+        box.update(label=f"{ent_name(code)} pack ready for Finance Manager approval", state="complete")
+    return True
+
+
+def page_sub():
+    st.title("1 · Run FAI Sub. Agent")
+    st.caption("Who acts: the subsidiary finance team, after the books close.")
+    code = st.selectbox("Subsidiary", list(P.ENTITIES), format_func=lambda c: P.ENTITIES[c]["name"], key="sub-entity")
+    versions = P.ENTITIES[code]["versions"]
+    opts = [f"v{v} · {x['label']}" for v, x in versions.items()] + ["Upload your own extract (same template)"]
+    src = st.radio("ERP extract", opts, key=f"src-{code}")
+    if src.startswith("Upload"):
+        up = st.file_uploader("ERP extract (.xlsx, same sheets as the demo template)", type=["xlsx"])
+        version = (S()["packs"].get(code, {}).get("header", {}).get("report_version", 0)) + 1
+        extract = None
+        if up is not None:
+            extract = Path(S()["workdir"]) / f"upload_{code}_{up.name}"
+            extract.write_bytes(up.getvalue())
+        base_version = max(versions)
+    else:
+        version = int(src[1])
+        base_version = version
+        extract = P.DATA / versions[version]["extract"]
+    with st.expander("Finance Manager inputs: forecast assumptions and reasons", expanded=False):
+        assumptions = _assumption_editor(code, base_version)
+    if st.button(f"Run FAI Sub. Agent for {ent_name(code)}", type="primary", disabled=extract is None):
+        if run_sub(code, extract, assumptions, version):
+            st.rerun()
+
+    prep = S()["drafts"].get(code)
+    if not prep:
+        return
+    st.divider()
+    with st.expander("Validation results", expanded=prep["blocked"]):
+        st.dataframe(pd.DataFrame(prep["res"]["validation"]), hide_index=True)
+    if prep["blocked"]:
+        st.error("The run stopped because the extract failed validation. Fix the rows named above in the ERP "
+                 "and run again. Nothing was sent to Claude.")
+        return
+    out = prep.get("commentary_result")
+    if out:
+        show_check(out["check"])
+        if out["status"] != "PASS":
+            st.warning("Claude had one rewrite and the checker still found issues, so the pack was not submitted. "
+                       "A person decides: run again, or correct the inputs.")
+    if S()["packs"].get(code, {}).get("header", {}).get("status") == "Pending approval":
+        st.button("Next: Finance Manager approval →", type="primary", on_click=go, args=(PAGES[2],))
+
+
+def _kpis(pkg):
+    p = pkg["pnl_summary"]
+    lines = [("Revenue", ["revenue"], 1), ("Gross profit", ["gross_profit"], 1),
+             ("Operating costs", ["ga_expenses", "payroll"], -1), ("Operating profit", ["operating_result"], 1)]
+    cols = st.columns(4)
+    for col, (label, keys, sign) in zip(cols, lines):
+        a = sum(p[k]["actual"] for k in keys) * sign
+        b = sum(p[k]["budget"] for k in keys) * sign
+        col.metric(label, money(a), f"{money(a - b, signed=True)} vs budget")
+
+
+def _commentary_view(pkg):
+    com = pkg["commentary"]
+    es = com["executive_summary"]
+    st.markdown(f"#### {es['headline']}")
+    for m in es.get("key_messages", []):
+        st.markdown(f"- {m}")
+    tabs = st.tabs(["Drivers", "Outlook", "Decisions", "Questions for the FM", "Data notes", "Checker"])
+    with tabs[0]:
+        for key, label in (("revenue", "Revenue"), ("gross_profit", "Gross profit"), ("ga", "G&A"),
+                           ("payroll", "Payroll")):
+            sec = com["sections"].get(key)
+            if not sec:
+                continue
+            st.markdown(f"**{label}: {sec['title']}**  \n{sec['overview']}")
+            for d in sec.get("drivers", []):
+                tag = "FM reason" if d.get("reason_status") == "fm_supplied" else "to confirm"
+                st.markdown(f"- {d['text']}  `{tag}`")
+    with tabs[1]:
+        ol = com.get("outlook") or {}
+        st.markdown(f"**{ol.get('title', '')}**  \n{ol.get('overview', '')}")
+        for r in ol.get("risks_opportunities", []):
+            st.markdown(f"- {r}")
+        if ol.get("sensitivity"):
+            st.markdown(f"*Sensitivity:* {ol['sensitivity']}")
+    with tabs[2]:
+        rows = dec.merge(dec.sub_candidates(pkg), com.get("actions", []))
+        st.caption("Each decision comes from a rule in the code (lever, headcount, new or discontinued item, "
+                   "mapping gap); Claude only words it. 'In forecast?' shows whether the outlook already includes it.")
+        st.dataframe(pd.DataFrame([{"Decision": r["action"], "Why it is here": f"{r['source']}: {r['item']}",
+                                    "Impact": r["impact"], "In forecast?": r["in_forecast"]} for r in rows]),
+                     hide_index=True)
+    with tabs[3]:
+        qs = com.get("open_questions", [])
+        if qs:
+            st.dataframe(pd.DataFrame(qs), hide_index=True)
+        else:
+            st.write("No open questions: every material driver has a Finance Manager reason.")
+    with tabs[4]:
+        for n in com.get("data_notes", []):
+            st.markdown(f"- {n}")
+        st.markdown(f"- {com.get('intercompany_note', '')}")
+    with tabs[5]:
+        show_check(pkg["commentary_check"])
+
+
+def page_fm():
+    st.title("2 · Finance Manager approval")
+    st.caption("Who acts: the subsidiary Finance Manager. Nothing reaches the group until it is approved.")
+    code = st.selectbox("Subsidiary", list(P.ENTITIES), format_func=lambda c: P.ENTITIES[c]["name"], key="fm-entity")
+    s = S()
+    pkg = s["packs"].get(code)
+    if not pkg:
+        st.info("No pack yet. Run FAI Sub. Agent first.")
+        st.button("Go to step 1", on_click=go, args=(PAGES[1],))
+        return
+    h = pkg["header"]
+    st.markdown(f"**{h['company_name']}** · {P.PERIOD} · report v{h['report_version']} · {chip(h['status'])}")
+    st.caption(f"Materiality: |variance| > AED 50k AND > 5% · top {h['materiality']['top_n']} drivers · "
+               f"budget {h['budget_version']}")
+    _kpis(pkg)
+    _commentary_view(pkg)
+
+    st.divider()
+    st.markdown("#### Reports")
+    if code not in s["files"]:
+        if st.button("Build MIS report and BRM deck", key=f"build-{code}"):
+            with st.spinner("Building PDF and PowerPoint…"):
+                s["files"][code] = {k: str(v) for k, v in
+                                    P.render_sub(pkg, Path(s["workdir"]) / f"{code}_v{h['report_version']}").items()}
+                log("reports_built", "FAI Sub. Agent", f"{ent_name(code)} MIS + BRM")
+            st.rerun()
+    else:
+        downloads(s["files"][code], f"sub-{code}-{h['report_version']}")
+
+    st.divider()
+    if h["status"] == "Pending approval":
+        st.markdown("#### Decision")
+        with st.expander("Edit before approving (every edit is logged and re-checked by the group)"):
+            msgs = pkg["commentary"]["executive_summary"]["key_messages"]
+            i = st.selectbox("Key message", list(range(len(msgs))), key=f"km-{code}",
+                             format_func=lambda x: f"{x + 1}. {msgs[x][:70]}…")
+            new = st.text_area("New wording", msgs[i], key=f"edit-{code}-{i}")
+            if st.button("Save edit", key=f"save-{code}") and new != msgs[i]:
+                wf.fm_manual_edit(pkg, ["commentary", "executive_summary", "key_messages", i], new,
+                                  P.ENTITIES[code]["fm"], "edited in review")
+                s["files"].pop(code, None)
+                st.rerun()
+            if code == 1200 and h["report_version"] == 1:
+                st.caption("Demo helper: apply the two edits from the month-end script – the HR payroll figure "
+                           "typed over (+AED 12,000) and key message 1 softened to 'slightly ahead of budget'.")
+                if st.button("Apply demo edits", key="demo-edits"):
+                    hr = next(j for j, d in enumerate(pkg["payroll_by_dept"]) if d["cost_center"] == "BV-HR")
+                    wf.fm_manual_edit(pkg, ["payroll_by_dept", hr, "actual"],
+                                      round(pkg["payroll_by_dept"][hr]["actual"] + 12000, 2),
+                                      P.ENTITIES[code]["fm"], "accrual for HR consultant added in the report")
+                    wf.fm_manual_edit(pkg, ["commentary", "executive_summary", "key_messages", 0],
+                                      "Revenue AED 74.63m, slightly ahead of budget; Karak Chai launch adds AED 1.88m.",
+                                      P.ENTITIES[code]["fm"], "softened wording")
+                    s["files"].pop(code, None)
+                    st.rerun()
+        c1, c2 = st.columns(2)
+        with c1:
+            if st.button("Approve pack", type="primary", key=f"approve-{code}"):
+                s["packs"][code] = wf.approve(pkg, P.ENTITIES[code]["fm"])
+                log("approved", P.ENTITIES[code]["fm"], f"{ent_name(code)} v{h['report_version']}")
+                st.rerun()
+        with c2:
+            why = st.text_area("Reason for rejection", key=f"why-{code}",
+                               placeholder="e.g. Recheck the payroll accrual for September")
+            if st.button("Reject", key=f"reject-{code}", disabled=not why):
+                s["packs"][code] = wf.reject(pkg, P.ENTITIES[code]["fm"], why)
+                log("rejected", P.ENTITIES[code]["fm"], f"{ent_name(code)}: {why}")
+                st.rerun()
+    elif h["status"] == "Approved":
+        st.success(f"Approved by {h['approved_by']} at {h['approved_at']} UTC. Sent to FAI Grp. Agent.")
+        st.button("Next: group review →", on_click=go, args=(PAGES[3],))
+    else:
+        rounds = sum(1 for e in pkg["audit_log"] if e["event"] == "rejected")
+        st.warning(f"Status: {h['status']} ({rounds} rejection(s)). Correct the data and run FAI Sub. Agent again. "
+                   "After 3 rejections the pack is escalated to the Group Finance Manager.")
+    with st.expander("Audit log for this pack"):
+        st.dataframe(pd.DataFrame(pkg["audit_log"]), hide_index=True)
+
+
+def page_group():
+    st.title("3 · Group review & queries")
+    st.caption("Who acts: FAI Grp. Agent checks; the Group Finance Manager approves every query email.")
+    s = S()
+    rows = [{"Subsidiary": P.ENTITIES[c]["name"], "Version": s["packs"].get(c, {}).get("header", {}).get("report_version"),
+             "Status": status_of(c)} for c in P.ENTITIES]
+    st.dataframe(pd.DataFrame(rows), hide_index=True)
+    ready = all(status_of(c) == "Approved" for c in P.ENTITIES)
+    pending = [ent_name(c) for c in P.ENTITIES if status_of(c) == "Pending approval"]
+    if pending:
+        st.info(f"Waiting for Finance Manager approval: {', '.join(pending)}. Approve, then run the group review.")
+        st.button("Go to Finance Manager approval →", on_click=go, args=(PAGES[2],), key="goto-fm")
+    elif not ready:
+        st.info("The group review starts when every subsidiary pack is approved by its Finance Manager.")
+    if st.button("Run FAI Grp. Agent review", type="primary", disabled=not ready):
+        prev = s["reviews"][-1] if s["reviews"] else None
+        rev = P.group_review([s["packs"][c] for c in P.ENTITIES], previous=prev)
+        s["reviews"].append(rev)
+        s["cons"], s["group"], s["group_files"] = None, None, None
+        new = P.query_emails(rev)
+        s["emails"] += new
+        log("group_review", "FAI Grp. Agent", f"{rev['status']}: {len(rev['discrepancies'])} discrepancies")
+        st.rerun()
+    if not s["reviews"]:
+        return
+    rev = s["reviews"][-1]
+    st.divider()
+    st.markdown(f"#### Review {len(s['reviews'])}: {chip(rev['status'])}")
+    st.dataframe(pd.DataFrame(rev["checks"]), hide_index=True)
+    if rev.get("resolution_log"):
+        st.markdown("**Resolution log** (items from the previous review)")
+        st.dataframe(pd.DataFrame(rev["resolution_log"])[["id", "entity_name", "title", "status", "how"]],
+                     hide_index=True)
+    if rev["discrepancies"]:
+        st.markdown("**Discrepancies**")
+        st.dataframe(pd.DataFrame(rev["discrepancies"])[["id", "entity_name", "severity", "title", "detail", "action"]],
+                     hide_index=True)
+    drafts = [i for i, e in enumerate(s["emails"]) if e["status"].startswith("Draft")]
+    for i in drafts:
+        e = s["emails"][i]
+        with st.container(border=True):
+            st.markdown(f"**Query email draft** – to {e['to']}  \n**Subject:** {e['subject']}")
+            body = st.text_area("Body (you can edit before approving)", e["body"], height=260, key=f"mail-{i}")
+            if st.button("Approve and send (simulated)", type="primary", key=f"send-{i}"):
+                e["body"] = body
+                s["emails"][i] = P.approve_email(e)
+                log("query_email_sent", P.GROUP["fm"], e["subject"])
+                st.rerun()
+    sent = [e for e in s["emails"] if not e["status"].startswith("Draft")]
+    if sent:
+        with st.expander(f"Sent query emails ({len(sent)})"):
+            for e in sent:
+                st.markdown(f"**{e['subject']}** · {e['status']} · {e.get('sent_at', '')}")
+    if rev["status"] == "Clean":
+        st.success("Review clean: consolidation can run.")
+        st.button("Next: consolidate →", type="primary", on_click=go, args=(PAGES[4],))
+        return
+    st.warning("Consolidation is blocked until the subsidiary corrects the data and resubmits (or the Group FM "
+               "overrides with the open items noted).")
+    if 1200 in P.ENTITIES and s["packs"].get(1200, {}).get("header", {}).get("report_version") == 1:
+        st.markdown("**Demo:** Mirage Sips records the missing intercompany invoice, reclassifies Sundry Expenses "
+                    "and resubmits.")
+        if st.button("Run FAI Sub. Agent on the corrected Mirage Sips extract (v2)"):
+            if run_sub(1200, P.DATA / P.ENTITIES[1200]["versions"][2]["extract"], P.demo_assumptions(1200, 2), 2):
+                st.rerun()
+    with st.expander("Group Finance Manager override"):
+        who = st.text_input("Your name and role", key="ovr-name")
+        if st.button("Override and allow consolidation with open items noted", disabled=not who):
+            s["override"] = who
+            log("override", who, "consolidation allowed with open discrepancies")
+            go(PAGES[4])
+            st.rerun()
+
+
+def page_cons():
+    st.title("4 · Consolidation & group reports")
+    st.caption("Who acts: FAI Grp. Agent consolidates; the Group Finance Manager / CFO reviews the group pack.")
+    s = S()
+    rev = s["reviews"][-1] if s["reviews"] else None
+    if not rev or (rev["status"] != "Clean" and not s["override"]):
+        st.info("Consolidation runs only after a clean group review (or a Group FM override).")
+        return
+    if s["group"] is None:
+        if st.button("Consolidate and write the group report", type="primary"):
+            with st.status("FAI Grp. Agent consolidating…", expanded=True) as box:
+                packs = [s["packs"][c] for c in P.ENTITIES]
+                over = s["override"] if rev["status"] != "Clean" else None
+                cons = P.consolidate(packs, rev, override_by=over)
+                st.write("Mapped to the group chart, eliminated intercompany sales and purchases.")
+                client = live_client()
+                st.write("Claude is writing the group commentary…" if client else "Loading demo commentary…")
+                try:
+                    out = P.group_commentary(cons, client=client, model=secret("FAI_MODEL", llm.DEFAULT_MODEL),
+                                             demo=None if client else P.demo_commentary(None))
+                except Exception as e:
+                    box.update(label="Claude could not be reached", state="error")
+                    st.error(f"Claude API error: {e}")
+                    return
+                record_calls("Group commentary", out)
+                s["cons"] = cons
+                if out["status"] != "PASS":
+                    box.update(label="Group commentary failed the check – needs a person", state="error")
+                    show_check(out["check"])
+                    if not client:
+                        st.caption("The demo commentary only matches the clean, resubmitted demo data. Switch to "
+                                   "Live Claude or resolve the discrepancies first.")
+                    return
+                s["group"] = out
+                log("consolidated", "FAI Grp. Agent", "group pack ready")
+                box.update(label="Group pack ready", state="complete")
+            st.rerun()
+        return
+    cons, com = s["cons"], s["group"]["commentary"]
+    g = cons["pnl"]["group"]
+    cols = st.columns(4)
+    for col, (label, key) in zip(cols, [("Revenue", "revenue"), ("Gross profit", "gross_profit"),
+                                        ("Payroll", "payroll"), ("Operating profit", "operating_result")]):
+        col.metric(label, money(g[key]["actual"]), f"{money(g[key]['variance'], signed=True)} vs budget")
+    st.caption("Group materiality: |variance| > AED 75k AND > 5%.")
+    st.markdown(f"#### {com['executive_summary']['headline']}")
+    for m in com["executive_summary"].get("key_messages", []):
+        st.markdown(f"- {m}")
+    rows = dec.merge(dec.group_candidates(cons), com.get("actions", []))
+    st.dataframe(pd.DataFrame([{"Decision": r["action"], "Why it is here": f"{r['source']}: {r['item']}",
+                                "Impact": r["impact"], "In forecast?": r["in_forecast"]} for r in rows]),
+                 hide_index=True)
+    show_check(s["group"]["check"], "Group guardrail check")
+    st.markdown("#### Group reports")
+    if not s["group_files"]:
+        if st.button("Build group MIS and Group BRM deck"):
+            with st.spinner("Building PDF and PowerPoint…"):
+                sent = [e for e in s["emails"] if not e["status"].startswith("Draft")]
+                s["group_files"] = {k: str(v) for k, v in P.render_group(
+                    cons, com, s["group"]["check"], s["reviews"][0], sent, Path(s["workdir"]) / "group").items()}
+                log("reports_built", "FAI Grp. Agent", "group MIS + BRM")
+            st.rerun()
+    else:
+        downloads(s["group_files"], "group")
+
+
+def page_log():
+    st.title("5 · Execution log")
+    st.caption("Every Claude call, check, approval, edit, rejection and email – the evidence behind each report.")
+    s = S()
+    calls = pd.DataFrame(s["llm_calls"])
+    st.markdown("#### Claude calls")
+    if calls.empty:
+        st.write("No live Claude calls yet in this session (demo mode uses commentary written earlier).")
+    else:
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Calls", len(calls))
+        c2.metric("Tokens in / out", f"{int(calls.input_tokens.sum()):,} / {int(calls.output_tokens.sum()):,}")
+        c3.metric("Cost (USD, list price)", f"{calls.cost_usd.fillna(0).sum():.3f}")
+        c4.metric("Claude time (s)", f"{calls.seconds.sum():.0f}")
+        st.dataframe(calls, hide_index=True)
+    st.markdown("#### Workflow events")
+    ev = list(s["events"])
+    for c, p in s["packs"].items():
+        ev += [{**e, "entity": ent_name(c)} for e in p["audit_log"]]
+    if ev:
+        st.dataframe(pd.DataFrame(ev).sort_values("at"), hide_index=True)
+    dump = {"packs": s["packs"], "reviews": s["reviews"], "emails": s["emails"], "claude_calls": s["llm_calls"],
+            "events": s["events"], "consolidation": s["cons"], "group_commentary": s["group"]}
+    st.download_button("Download full log (JSON)", json.dumps(dump, indent=1, default=str),
+                       file_name="fai_execution_log.json", mime="application/json")
+
+
+# ------------------------------------------------------------------ main
+S()
+if "_goto" in st.session_state:
+    st.session_state.page = st.session_state.pop("_goto")
+if "page" not in st.session_state:
+    st.session_state.page = PAGES[0]
+sidebar()
+{PAGES[0]: page_overview, PAGES[1]: page_sub, PAGES[2]: page_fm, PAGES[3]: page_group,
+ PAGES[4]: page_cons, PAGES[5]: page_log}[st.session_state.page]()
+st.caption("FAI prototype · synthetic data only · code calculates, Claude interprets, people approve.")
