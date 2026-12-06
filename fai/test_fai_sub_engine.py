@@ -401,6 +401,13 @@ def _():
         c["executive_summary"]["key_messages"][1] = "Gross margin 30.24% against 32.37% budget."
     assert "unit_style" in rules(mutate(f))
 
+
+@case("Live run 6 Dec: a borderline note may quote the unrounded % that decides materiality", "Standard")
+def _():
+    def f(c):
+        c["data_notes"][2] = "Finance payroll variance AED 117k is borderline at 5.007% unrounded, so material."
+    assert "unit_style" not in rules(mutate(f))
+
 if __name__ == "__main__":
     w = max(len(r[1]) for r in results)
     for kind, name, status, detail in results:

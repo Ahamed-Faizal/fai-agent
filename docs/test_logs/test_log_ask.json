@@ -31,6 +31,18 @@
   },
   {
     "type": "Challenging",
+    "case": "Live run 6 Dec: the CFO's own target (20%) can be quoted back",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Goal-seek works for the whole group",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
     "case": "Unknown item returns an error to Claude instead of crashing",
     "result": "PASS",
     "detail": ""

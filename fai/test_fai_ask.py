@@ -93,6 +93,21 @@ def _():
     assert r["options"]["price"]["realism"].startswith("unrealistic"), r["options"]
 
 
+@case("Live run 6 Dec: the CFO's own target (20%) can be quoted back", "Challenging")
+def _():
+    c = _Client([_tool("goal_seek", {"entity": "Dune & Date Foods", "metric": "gross_margin", "target": "20",
+                                     "items": "rice"}),
+                 _text("For a 20% gross margin, rice prices need to rise 4.7%, or unit cost fall 4.5%.")])
+    r = A.ask(c, "How can we achieve 20% gross margin on rice?", D, effort=None)
+    assert r["status"] == "PASS", r["check"]
+
+
+@case("Goal-seek works for the whole group")
+def _():
+    r = A.run_tool(D, "goal_seek", {"entity": "group", "metric": "operating_profit", "target": "budget"})
+    assert r["ok"] and r["result"]["gap_to_close"] == "+AED 7.03m", r
+
+
 @case("Unknown item returns an error to Claude instead of crashing", "Challenging")
 def _():
     r = A.run_tool(D, "item_detail", {"entity": "Mirage Sips", "query": "unicorn"})

@@ -160,7 +160,7 @@ def style_errors(texts) -> list:
             if _num(mt.group(1)) >= 1000:
                 errs.append({"rule": "unit_style", "where": loc, "detail": f"'{mt.group(0)}' is 1m or more: write it in m"})
         for mt in re.finditer(r"(?<![\w.])\d+\.\d{2,}\s?%", text):
-            if "unrounded" not in text.lower():
+            if not any(w in text.lower() for w in ("unrounded", "borderline")):
                 errs.append({"rule": "unit_style", "where": loc,
                              "detail": f"'{mt.group(0)}': write percentages with one decimal"})
         if PTS_RE.search(text):

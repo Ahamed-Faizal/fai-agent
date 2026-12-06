@@ -336,14 +336,17 @@ def _realism(x: float, lever: str) -> str:
 def t_goal_seek(d: Data, entity, metric, target, items="all", **_):
     """Work back from a target, in code: the price or unit cost change needed on the chosen products."""
     code = d.entity(entity)
-    if code == "group":
-        raise ValueError("Goal-seek one subsidiary at a time")
-    f = d.pack(code)["forecast"]
-    rows = _match_skus(f["sku"], items)
+    codes = list(d.entities) if code == "group" else [code]
+    rows, ytd = [], []
+    for c in codes:
+        rows += _match_skus(d.pack(c)["forecast"]["sku"], items)
+        ytd += d.pack(c)["revenue_by_sku"]
     if not rows:
-        raise ValueError(f"No product or category matches {items!r} in {d.entities[code]['short']}")
-    ytd = d.pack(code)["revenue_by_sku"]
-    out = {"entity": d.entities[code]["name"], "items": [r["item"] for r in rows],
+        raise ValueError(f"No product or category matches {items!r}")
+    le = sum(d.pack(c)["forecast"]["pnl"]["operating_result"]["latest_estimate"] for c in codes)
+    fy = sum(d.pack(c)["forecast"]["pnl"]["operating_result"]["fy_budget"] for c in codes)
+    out = {"entity": "Falcon Crest Group" if code == "group" else d.entities[code]["name"],
+           "items": [r["item"] for r in rows],
            "applies_to": "November-December forecast, as a change from 1 November; not part of the approved forecast"}
 
     def _per_unit(r):
@@ -387,8 +390,6 @@ def t_goal_seek(d: Data, entity, metric, target, items="all", **_):
                     "note": "Already at or above target if the change needed is zero or negative."})
         return out
     if metric == "operating_profit":
-        le = f["pnl"]["operating_result"]["latest_estimate"]
-        fy = f["pnl"]["operating_result"]["fy_budget"]
         goal = fy if str(target).lower() in ("budget", "full-year budget") else float(target)
         gap = goal - le
         R = sum(r["forecast"]["revenue"] for r in rows)
@@ -467,8 +468,8 @@ TOOLS = [
              "department": {"type": "string"}, "change": {"type": "number", "description": "e.g. -2 or 1"}},
              "required": ["department", "change"]}}},
          "required": ["entity"]}},
-    {"name": "goal_seek", "description": "Work back from a target, in code: the price or unit cost change needed "
-     "on chosen products from 1 November to reach a target gross margin (%) or a full-year operating profit "
+    {"name": "goal_seek", "description": "Work back from a target, in code, for a subsidiary or the group: the price "
+     "or unit cost change needed on chosen products from 1 November to reach a target gross margin (%) or a full-year operating profit "
      "(AED amount or 'budget'). Use for every 'how do we reach / what do we need' question.",
      "input_schema": {"type": "object", "properties": {
          "entity": ENT,
@@ -496,8 +497,10 @@ def run_tool(d: Data, name: str, args: dict) -> dict:
 
 
 # ------------------------------------------------------------------ answer check
-def check_answer(text: str, tool_results: list) -> dict:
-    allowed = chk.allowed_numbers({"tool_results": tool_results})
+def check_answer(text: str, tool_results: list, said_by_user: list | None = None) -> dict:
+    """said_by_user: the question and earlier verified answers; a target the CFO typed ("20% margin") is
+    theirs to quote back."""
+    allowed = chk.allowed_numbers({"tool_results": tool_results, "conversation": said_by_user or []})
     errors, n = [], 0
     for rx, unit, tol in ((chk.M_RE, "m", 0.0051), (chk.K_RE, "k", 0.51), (chk.AED_RE, "aed", 0.0051),
                           (chk.PCT_RE, "pct", 0.051)):
@@ -542,7 +545,8 @@ def ask(client, question: str, d: Data, history: list | None = None, model: str 
             msgs = msgs + [{"role": "user", "content": out}]
             continue
         text = "".join(getattr(b, "text", "") for b in resp.content if getattr(b, "type", "") == "text").strip()
-        check = check_answer(text, results)
+        check = check_answer(text, results, [question] + [m["content"] for m in (history or [])
+                                                          if isinstance(m.get("content"), str)])
         calls[-1]["check"] = check["status"]
         calls[-1]["error_detail"] = "; ".join(e["detail"] for e in check["errors"][:5])
         if check["status"] == "PASS" or rewrites >= 1:

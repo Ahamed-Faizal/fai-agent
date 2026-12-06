@@ -40,10 +40,10 @@ docs/test_logs/        Test and back-test results
 
 ```bash
 cd fai
-python test_fai_sub_engine.py     # 42 tests
+python test_fai_sub_engine.py     # 43 tests
 python test_fai_grp_agent.py      # 20 tests
 python test_fai_forecast.py       # 16 tests
-python test_fai_ask.py            # 10 tests
+python test_fai_ask.py            # 12 tests
 python scenario_month_end.py      # two-round month-end scenario
 ```
 
