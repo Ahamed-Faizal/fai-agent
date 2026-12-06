@@ -19,8 +19,6 @@ sys.path.insert(0, str(ROOT / "fai"))
 
 import fai_ask as ask  # noqa: E402
 import fai_decisions as dec  # noqa: E402
-import fai_effort_test as eff  # noqa: E402
-import fai_commentary_check as chk  # noqa: E402
 import fai_llm as llm  # noqa: E402
 import fai_pipeline as P  # noqa: E402
 import fai_sub_prompt as sp  # noqa: E402
@@ -711,56 +709,6 @@ def page_ask():
         _ask(q)
 
 
-
-def admin_effort():
-    """Owner-only: compare low / medium / high effort on the same commentary (costs about USD 1-2)."""
-    code_secret = secret("FAI_ADMIN_CODE")
-    with st.expander("Owner tools: effort comparison"):
-        if not code_secret or not secret("ANTHROPIC_API_KEY"):
-            st.caption("Add FAI_ADMIN_CODE (and ANTHROPIC_API_KEY) to the app's Secrets to enable this.")
-            return
-        if st.text_input("Owner code", type="password", key="admin-code") != code_secret:
-            return
-        s = S()
-        c1, c2 = st.columns(2)
-        code = c1.selectbox("Subsidiary", list(P.ENTITIES), format_func=lambda c: P.ENTITIES[c]["name"],
-                            key="eff-entity")
-        runs = c2.selectbox("Runs per effort level", [1, 2, 3, 4, 5], index=2, key="eff-runs")
-        review = st.checkbox("Blind review of each draft by a separate Claude call", value=True, key="eff-review")
-        st.caption(f"{3 * runs} commentary runs (low, medium, high, interleaved). Takes about {2 * runs + 1}-"
-                   f"{3 * runs + 2} minutes and roughly USD {0.35 * runs + 0.1:.2f}-{0.6 * runs + 0.2:.2f}. "
-                   "Keep this tab open while it runs.")
-        if st.button("Run effort comparison", type="primary", key="eff-run"):
-            prep = P.prepare_sub(P.DATA / P.ENTITIES[code]["versions"][1]["extract"], P.demo_assumptions(code, 1), 1)
-            bar = st.progress(0.0, text="Starting…")
-
-            def progress(i, total, e, r):
-                bar.progress((i - 1) / total, text=f"Run {i} of {total}: {e} effort (round {r})")
-            try:
-                res = eff.run_comparison(get_client(secret("ANTHROPIC_API_KEY")), prep, chk.check, runs=runs,
-                                         model=secret("FAI_MODEL", llm.DEFAULT_MODEL), blind_review=review,
-                                         progress=progress)
-            except Exception as e:
-                st.error(f"Claude API error: {e}")
-                return
-            bar.progress(1.0, text="Done")
-            s["effort_test"] = res
-            log("effort_comparison", "Owner", f"{P.ENTITIES[code]['short']}: {3 * runs} runs")
-        res = s.get("effort_test")
-        if not res:
-            return
-        st.markdown(f"**{res['entity']}** · model `{res['model']}` · {res['runs_per_effort']} runs per effort level")
-        st.dataframe(pd.DataFrame(res["summary"]), hide_index=True)
-        st.dataframe(pd.DataFrame([{k: v for k, v in r.items() if k not in ("commentary", "key_messages")}
-                                   for r in res["runs"]]), hide_index=True)
-        st.markdown("**Headlines, first run of each effort level**")
-        for r in res["runs"]:
-            if r["run"] == 1:
-                st.markdown(f"*{r['effort']}*: {r.get('headline') or '(no commentary)'}")
-        st.download_button("Download effort comparison (JSON)", json.dumps(res, indent=1, default=str),
-                           file_name="fai_effort_comparison.json", mime="application/json", key="eff-dl")
-
-
 def page_log():
     st.title("6 · Execution log")
     st.caption("Every Claude call, check, approval, edit, rejection and email – the evidence behind each report.")
@@ -787,8 +735,6 @@ def page_log():
             "ask_fai": [{k: v for k, v in h.items() if k != "calls"} for h in s["ask"]]}
     st.download_button("Download full log (JSON)", json.dumps(dump, indent=1, default=str),
                        file_name="fai_execution_log.json", mime="application/json")
-    st.divider()
-    admin_effort()
 
 
 # ------------------------------------------------------------------ main
