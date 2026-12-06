@@ -68,6 +68,8 @@ def allowed_numbers(payload: dict) -> dict:
                 a["k"].add(round(_num(mt.group(1))))
             for mt in PCT_RE.finditer(node):
                 a["pct"].add(round(_num(mt.group(1)), 3))
+            for mt in AED_RE.finditer(node):
+                a["aed"].add(round(_num(mt.group(1)), 2))
             return
         if isinstance(node, bool) or not isinstance(node, (int, float)):
             return

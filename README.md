@@ -18,6 +18,7 @@ An AI agent that automates the month-end FP&A cycle for a multi-entity group: fr
 | 4 | FAI Grp. Agent | Checks G1–G6 (approval, consistency, tie-outs, commentary re-check, GL mapping, intercompany at invoice level) and drafts query emails. |
 | 5 | Group FM | Approves each query email; consolidation is blocked until data is clean (or overridden with a reason). |
 | 6 | FAI Grp. Agent | Consolidates with IC elimination, writes group commentary, and publishes the group MIS (PDF) and BRM deck (PowerPoint). |
+| 7 | Ask FAI | The CFO asks questions in plain language ("what if rice costs rise 10%?"). Claude answers by calling FAI's own tools; what-ifs are re-run in code; every number in the answer is traced to the tool results or the answer is withheld. |
 
 ## Repository layout
 
@@ -25,6 +26,7 @@ An AI agent that automates the month-end FP&A cycle for a multi-entity group: fr
 app.py                 Streamlit web app (5 screens + execution log)
 fai/                   Engine, forecast, checker, workflow, group agent, report and deck builders
 fai/fai_llm.py         Live Claude calls with the check-and-rewrite loop and cost logging
+fai/fai_ask.py         Ask FAI: 8 read-only/what-if tools, tool-use loop and answer checker
 fai/fai_pipeline.py    The steps the app calls (no UI code, fully testable)
 fai/prompts/           Claude instructions for subsidiary and group commentary
 fai/assumptions/       Finance Manager forecast assumptions and reasons (synthetic)
@@ -38,9 +40,10 @@ docs/test_logs/        Test and back-test results
 
 ```bash
 cd fai
-python test_fai_sub_engine.py     # 40 tests
+python test_fai_sub_engine.py     # 42 tests
 python test_fai_grp_agent.py      # 20 tests
 python test_fai_forecast.py       # 16 tests
+python test_fai_ask.py            # 8 tests
 python scenario_month_end.py      # two-round month-end scenario
 ```
 

@@ -17,6 +17,7 @@ import streamlit as st
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "fai"))
 
+import fai_ask as ask  # noqa: E402
 import fai_decisions as dec  # noqa: E402
 import fai_llm as llm  # noqa: E402
 import fai_pipeline as P  # noqa: E402
@@ -26,9 +27,10 @@ from fai_format import aed  # noqa: E402
 
 st.set_page_config(page_title="FAI – Finance AI", page_icon="📊", layout="wide")
 
-MAX_LIVE_CALLS = 12          # per browser session; the Anthropic spend limit is the hard cap
+MAX_LIVE_CALLS = 12          # commentary calls per browser session; the Anthropic spend limit is the hard cap
+MAX_QUESTIONS = 10           # Ask FAI questions per browser session
 PAGES = ["Overview", "1 · Run FAI Sub. Agent", "2 · Finance Manager approval", "3 · Group review & queries",
-         "4 · Consolidation & group reports", "5 · Execution log"]
+         "4 · Consolidation & group reports", "5 · Ask FAI", "6 · Execution log"]
 MIME = {"pdf": "application/pdf", "html": "text/html",
         "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation"}
 
@@ -45,7 +47,7 @@ def S() -> dict:
     if "fai" not in st.session_state:
         st.session_state.fai = {"packs": {}, "drafts": {}, "reviews": [], "emails": [], "cons": None,
                                 "group": None, "group_files": None, "files": {}, "events": [],
-                                "llm_calls": [], "override": None, "group_draft": None, "workdir": str(P.new_workdir())}
+                                "llm_calls": [], "override": None, "group_draft": None, "ask": [], "workdir": str(P.new_workdir())}
     return st.session_state.fai
 
 
@@ -67,7 +69,7 @@ def live_client():
     """Claude client when live mode is on and the session still has call budget, else None (demo)."""
     if st.session_state.get("mode", "Demo") != "Live Claude":
         return None
-    if len(S()["llm_calls"]) + 2 > MAX_LIVE_CALLS:
+    if sum(1 for c in S()["llm_calls"] if not c["task"].startswith("Ask FAI")) + 2 > MAX_LIVE_CALLS:
         st.warning(f"This session has used its {MAX_LIVE_CALLS} live Claude calls. Using demo commentary.")
         return None
     return get_client(secret("ANTHROPIC_API_KEY"))
@@ -130,7 +132,7 @@ def sidebar():
             st.radio("Mode", ["Live Claude", "Demo"], key="mode", label_visibility="collapsed",
                      help="Live Claude writes the commentary now. Demo uses commentary written earlier by Claude "
                           "for this synthetic data. Both go through the same guardrail checker.")
-            used = len(S()["llm_calls"])
+            used = sum(1 for c in S()["llm_calls"] if not c["task"].startswith("Ask FAI"))
             st.caption(f"Model `{secret('FAI_MODEL', llm.DEFAULT_MODEL)}` · effort "
                        f"`{secret('FAI_EFFORT', llm.DEFAULT_EFFORT)}` · live calls this session: "
                        f"{used}/{MAX_LIVE_CALLS}")
@@ -192,7 +194,9 @@ digraph {
    For Mirage Sips, the *demo helper* applies two manual edits a Finance Manager might make.
 3. **Group review** – FAI Grp. Agent finds discrepancies, blocks consolidation and drafts a query email; approve it.
 4. Load the **corrected Mirage Sips extract**, approve it again, and re-run the group review – now clean.
-5. **Consolidate** and download the group MIS and BRM. See cost and time per step in the **Execution log**.
+5. **Consolidate** and download the group MIS and BRM.
+6. **Ask FAI** anything about the results, including what-ifs such as "what if rice costs rise 10%?". See cost and
+   time per step in the **Execution log**.
 """)
     st.button("Start: run FAI Sub. Agent →", type="primary", on_click=go, args=(PAGES[1],))
 
@@ -627,8 +631,86 @@ def page_cons():
         downloads(s["group_files"], "group")
 
 
+SUGGESTED_GROUP = ["Why is group operating profit behind budget?",
+                   "Which subsidiary is driving the shortfall, and why?",
+                   "What if rice costs rise another 10% in November and December?",
+                   "What happens to full-year profit if Mirage Sips cuts 2 Commercial roles?"]
+SUGGESTED_SUB = ["Why is Dune & Date Foods operating profit behind budget?",
+                 "What if rice costs rise another 10% in November and December?",
+                 "Is the Karak Chai launch paying off at Mirage Sips?",
+                 "Where is Mirage Sips payroll over budget, and why?"]
+
+
+def _ask(question):
+    s = S()
+    client = get_client(secret("ANTHROPIC_API_KEY"))
+    data = ask.Data(s["packs"], P.ENTITIES, s["cons"], s["reviews"][-1] if s["reviews"] else None, s["emails"])
+    history = []
+    for h in s["ask"][-3:]:
+        if h["status"] == "PASS":
+            history += [{"role": "user", "content": h["q"]}, {"role": "assistant", "content": h["answer"]}]
+    with st.spinner("FAI is looking it up…"):
+        try:
+            res = ask.ask(client, question, data, history, model=secret("FAI_MODEL", llm.DEFAULT_MODEL),
+                          effort=secret("FAI_ASK_EFFORT", "low"))
+        except Exception as e:
+            st.error(f"Claude API error: {e}")
+            return
+    record_calls(f"Ask FAI: {question[:50]}", res)
+    s["ask"].append({"q": question, **res})
+    log("ask_fai", "CFO", f"{question[:60]} -> {res['status']} ({len(res['steps'])} tool calls)")
+    st.rerun()
+
+
+def page_ask():
+    st.title("5 · Ask FAI")
+    st.caption("Who acts: the CFO or a Finance Manager. Claude answers by calling FAI's own tools; what-ifs are "
+               "re-run in code; every number in the answer is traced to what the tools returned.")
+    s = S()
+    if not s["packs"]:
+        st.info("Run FAI Sub. Agent for at least one subsidiary first.")
+        st.button("Go to step 1", on_click=go, args=(PAGES[1],), key="ask-go1")
+        return
+    if st.session_state.get("mode") != "Live Claude":
+        st.info("Ask FAI needs a live Claude connection. Choose **Live Claude** in the sidebar.")
+        return
+    for h in s["ask"]:
+        with st.chat_message("user"):
+            st.write(h["q"])
+        with st.chat_message("assistant"):
+            if h["status"] == "PASS":
+                st.markdown(h["answer"].replace("$", "\\$"))
+                secs = sum(c["seconds"] for c in h["calls"])
+                cost = sum(c.get("cost_usd") or 0 for c in h["calls"])
+                st.caption(f"✓ {h['check']['numbers_checked']} numbers traced to FAI data · {len(h['steps'])} tool "
+                           f"call(s) · {secs:.0f} s · USD {cost:.3f}")
+            else:
+                st.warning("FAI withheld this answer: the checker could not trace every number to FAI's data. "
+                           "Try asking more specifically.")
+                st.caption("; ".join(e["detail"] for e in h["check"]["errors"][:3]))
+            if h["steps"]:
+                with st.expander("How FAI answered"):
+                    for i, stp in enumerate(h["steps"], 1):
+                        args = ", ".join(f"{k}={v}" for k, v in (stp["input"] or {}).items())
+                        st.markdown(f"{i}. `{stp['tool']}`({args})" + ("" if stp["ok"] else f" – {stp['error']}"))
+    left = MAX_QUESTIONS - len(s["ask"])
+    if left <= 0:
+        st.info(f"This session has used its {MAX_QUESTIONS} questions. Use Restart demo to begin again.")
+        return
+    if not s["ask"]:
+        st.markdown("**Try one of these:**")
+        options = SUGGESTED_GROUP if s["cons"] else SUGGESTED_SUB
+        cols = st.columns(2)
+        for i, q in enumerate(options):
+            if cols[i % 2].button(q, key=f"sugg-{i}"):
+                _ask(q)
+    q = st.chat_input(f"Ask about the results ({left} questions left)")
+    if q:
+        _ask(q)
+
+
 def page_log():
-    st.title("5 · Execution log")
+    st.title("6 · Execution log")
     st.caption("Every Claude call, check, approval, edit, rejection and email – the evidence behind each report.")
     s = S()
     calls = pd.DataFrame(s["llm_calls"])
@@ -649,7 +731,8 @@ def page_log():
     if ev:
         st.dataframe(pd.DataFrame(ev).sort_values("at"), hide_index=True)
     dump = {"packs": s["packs"], "reviews": s["reviews"], "emails": s["emails"], "claude_calls": s["llm_calls"],
-            "events": s["events"], "consolidation": s["cons"], "group_commentary": s["group"]}
+            "events": s["events"], "consolidation": s["cons"], "group_commentary": s["group"],
+            "ask_fai": [{k: v for k, v in h.items() if k != "calls"} for h in s["ask"]]}
     st.download_button("Download full log (JSON)", json.dumps(dump, indent=1, default=str),
                        file_name="fai_execution_log.json", mime="application/json")
 
@@ -662,5 +745,5 @@ if "page" not in st.session_state:
     st.session_state.page = PAGES[0]
 sidebar()
 {PAGES[0]: page_overview, PAGES[1]: page_sub, PAGES[2]: page_fm, PAGES[3]: page_group,
- PAGES[4]: page_cons, PAGES[5]: page_log}[st.session_state.page]()
+ PAGES[4]: page_cons, PAGES[5]: page_ask, PAGES[6]: page_log}[st.session_state.page]()
 st.caption("FAI prototype · synthetic data only · code calculates, Claude interprets, people approve.")

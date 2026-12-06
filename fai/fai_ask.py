@@ -1,0 +1,459 @@
+"""
+Ask FAI - a CFO can question the approved numbers in plain language.
+
+Claude does not calculate here either. It answers by calling FAI's own tools:
+read-only look-ups on the approved packs and consolidation, and a what-if tool
+that re-runs the Nov-Dec forecast in code. Every number in the answer is then
+traced back to what the tools returned (same checker as the reports). An answer
+that fails the check gets one rewrite; if it still fails, it is withheld.
+"""
+from __future__ import annotations
+
+import json
+import time
+
+import fai_commentary_check as chk
+import fai_llm as llm
+from fai_format import aed, amt
+
+MAX_TOOL_ROUNDS = 6
+LINES = [("revenue", "Revenue", 1), ("cogs", "Cost of goods sold", -1), ("gross_profit", "Gross profit", 1),
+         ("ga_expenses", "G&A", -1), ("payroll", "Payroll", -1), ("operating_result", "Operating profit", 1)]
+AREAS = {"revenue": "revenue_by_sku", "gross_profit": "gross_profit_by_sku", "ga": "ga_by_account",
+         "payroll": "payroll_by_dept"}
+
+SYSTEM = """You are Ask FAI, the question-and-answer assistant inside FAI (Finance AI), a month-end reporting agent.
+A CFO or Finance Manager asks about the year-to-date (YTD) results and the full-year outlook of Falcon Crest Group
+and its subsidiaries (synthetic demo data, amounts in AED, period YTD Oct-2026).
+
+How you work:
+- Get every figure from the tools. Never calculate, add, subtract, convert or estimate a number yourself; if you
+  need a figure the tools do not return, say that FAI does not have it.
+- For "what if" questions call what_if; it re-runs the Nov-Dec forecast in code. Say that the scenario changes
+  only the November-December forecast, and that it is not in the approved forecast.
+- Reasons ("why") come only from the Finance Manager's reasons in the tool results. If there is none, say the
+  reason has not been confirmed by the Finance Manager.
+- Copy amounts exactly as the tools give them (AED 1.47m, AED 158k): never change m to k, and drop a minus sign
+  when the words carry the direction ("AED 1.56m behind budget"). Percentages with one decimal. Say
+  "operating profit", never "operating result".
+- Answer like a finance professional briefing a CFO: lead with the answer, then 2-4 short supporting points.
+  At most 150 words. Plain text or short bullet points; no tables, no headings.
+- If the question is not about these results, say briefly that Ask FAI only answers questions on the reported
+  numbers."""
+
+
+def _A(x):
+    return None if x is None else aed(abs(x))
+
+
+def _V(x):
+    return None if x is None else aed(x, signed=True)
+
+
+def _P(x):
+    return None if x is None else f"{x * 100:.1f}%"
+
+
+class Data:
+    """Read-only view of the approved session data handed to the tools."""
+
+    def __init__(self, packs: dict, entities: dict, cons: dict | None = None, review: dict | None = None,
+                 emails: list | None = None):
+        self.packs, self.entities, self.cons, self.review, self.emails = packs, entities, cons, review, emails or []
+
+    def entity(self, ref) -> int | str:
+        r = str(ref or "").strip().lower()
+        if r in ("group", "falcon crest", "falcon crest group", "consolidated", "1000"):
+            return "group"
+        for code, e in self.entities.items():
+            if r in (str(code), e["name"].lower(), e["short"].lower()) or (r and r in e["name"].lower()):
+                return code
+        raise ValueError(f"Unknown entity {ref!r}. Use one of: group, "
+                         + ", ".join(f"{e['short']} ({c})" for c, e in self.entities.items()))
+
+    def pack(self, code):
+        if code not in self.packs:
+            raise ValueError(f"{self.entities[code]['short']} has no pack yet in this session")
+        return self.packs[code]
+
+
+# ------------------------------------------------------------------ tools
+def t_list_entities(d: Data, **_):
+    out = []
+    for code, e in d.entities.items():
+        p = d.packs.get(code)
+        out.append({"entity": e["short"], "code": code,
+                    "status": p["header"]["status"] if p else "not run",
+                    "report_version": p["header"]["report_version"] if p else None})
+    return {"subsidiaries": out, "group_consolidated": d.cons is not None,
+            "group_review": d.review["status"] if d.review else "not run",
+            "materiality": "Subsidiary: above 5% and above AED 50k. Group: above 5% and above AED 75k."}
+
+
+def t_pnl(d: Data, entity, **_):
+    code = d.entity(entity)
+    if code == "group":
+        if not d.cons:
+            raise ValueError("The group has not been consolidated yet in this session")
+        g = d.cons["pnl"]["group"]
+        lines = {lab: {"actual": _A(g[k]["actual"]), "budget": _A(g[k]["budget"]),
+                       "variance": _V(g[k]["variance"]), "variance_pct": _P(g[k]["variance_pct"]),
+                       "direction": g[k]["direction"]} for k, lab, _s in LINES}
+        m = d.cons["pnl"]["gp_margin_pct"]
+        return {"entity": "Falcon Crest Group (consolidated, after intercompany elimination)", "period": "YTD Oct-2026",
+                "lines": lines, "gross_margin": {"actual": f"{m['actual']:.1f}%", "budget": f"{m['budget']:.1f}%"}}
+    p = d.pack(code)["pnl_summary"]
+    lines = {}
+    for k, lab, s in LINES:
+        v = p[k]
+        lines[lab] = {"actual": _A(v["actual"]), "budget": _A(v["budget"]),
+                      "variance": _V(s * v["variance"]), "variance_pct": _P(None if v["variance_pct"] is None
+                                                                            else s * v["variance_pct"]),
+                      "direction": v["direction"], "position": v["position"], "material": v["material"]}
+    m = p["gp_margin_pct"]
+    return {"entity": d.entities[code]["name"], "period": "YTD Oct-2026", "lines": lines,
+            "gross_margin": {"actual": f"{m['actual']:.1f}%", "budget": f"{m['budget']:.1f}%",
+                             "change": f"{m['variance_pts']:.1f}%"},
+            "closing_headcount": p["headcount_closing"]}
+
+
+def _sku_detail(s, reason):
+    return {"id": s["sku_code"], "item": s["description"], "category": s["category"], "status": s["status"],
+            "revenue": {"actual": _A(s["revenue"]["actual"]), "budget": _A(s["revenue"]["budget"]),
+                        "variance": _V(s["revenue"]["variance"]), "variance_pct": _P(s["revenue"]["variance_pct"])},
+            "gross_profit": {"actual": _A(s["gross_profit"]["actual"]), "budget": _A(s["gross_profit"]["budget"]),
+                             "variance": _V(s["gross_profit"]["variance"]),
+                             "variance_pct": _P(s["gross_profit"]["variance_pct"])},
+            "gross_margin": {"actual": f"{s['gp_margin']['actual']:.1f}%",
+                             "budget": None if s["gp_margin"]["budget"] is None else f"{s['gp_margin']['budget']:.1f}%"},
+            "quantity": {"actual": round(s["qty"]["actual"]), "budget": round(s["qty"]["budget"])},
+            "average_price": {"actual": f"AED {s['avg_price']['actual']:.2f}", "budget": f"AED {s['avg_price']['budget']:.2f}"},
+            "unit_cost": {"actual": f"AED {s['unit_cost']['actual']:.2f}", "budget": f"AED {s['unit_cost']['budget']:.2f}"},
+            "revenue_effects": {k: _V(v) for k, v in s["revenue_effects"].items()},
+            "gross_profit_effects": {("higher_unit_cost" if k == "unit_cost" else k): _V(v)
+                                     for k, v in s["gp_effects"].items()},
+            "finance_manager_reason": reason or "not supplied"}
+
+
+def t_drivers(d: Data, entity, area, **_):
+    code = d.entity(entity)
+    if area not in AREAS:
+        raise ValueError("area must be one of revenue, gross_profit, ga, payroll")
+    if code == "group":
+        if not d.cons:
+            raise ValueError("The group has not been consolidated yet in this session")
+        if area in ("revenue", "gross_profit"):
+            return {"entity": "Falcon Crest Group", "area": area, "top_drivers": [
+                {"entity": x["entity_name"], "item": x["item"], "actual": _A(x["actual"]), "budget": _A(x["budget"]),
+                 "variance": _V(x["variance"]), "variance_pct": _P(x["variance_pct"]), "status": x["status"]}
+                for x in d.cons["drivers"][area]]}
+        if area == "ga":
+            return {"entity": "Falcon Crest Group", "area": "ga", "group_accounts": [
+                {"account": x["name"], "actual": _A(x["actual"]), "budget": _A(x["budget"]),
+                 "variance": _V(x["variance"]), "variance_pct": _P(x["variance_pct"]), "material": x["material"]}
+                for x in d.cons["ga_by_group_account"][:6]]}
+        return {"entity": "Falcon Crest Group", "area": "payroll", "by_subsidiary": [
+            {"entity": x["entity_name"], "actual": _A(x["actual"]), "budget": _A(x["budget"]),
+             "variance": _V(x["variance"]), "variance_pct": _P(x["variance_pct"]),
+             "closing_headcount": x["closing_headcount"]} for x in d.cons["payroll_by_entity"]]}
+    p = d.pack(code)
+    reasons = p.get("fm_reasons", {})
+    sign = -1 if area in ("ga", "payroll") else 1
+    tops = p["drivers"][AREAS[area]]["top_drivers"]
+    out = []
+    for t in tops:
+        row = {"id": t["id"], "item": t["label"], "actual": _A(t["actual"]), "budget": _A(t["budget"]),
+               "variance": _V(sign * t["variance"]), "variance_pct": _P(None if t["variance_pct"] is None
+                                                                       else sign * t["variance_pct"]),
+               "direction": t["direction"], "position": t["position"],
+               "finance_manager_reason": reasons.get(t["id"], "not supplied")}
+        if area in ("revenue", "gross_profit"):
+            s = next(x for x in p["revenue_by_sku"] if x["sku_code"] == t["id"])
+            eff = s["revenue_effects"] if area == "revenue" else s["gp_effects"]
+            row["effects"] = {("higher_unit_cost" if k == "unit_cost" else k): _V(v) for k, v in eff.items() if v}
+        if area == "payroll":
+            dpt = next(x for x in p["payroll_by_dept"] if x["cost_center"] == t["id"])
+            row["headcount_closing"] = dpt["headcount_closing"]
+            row["overtime"] = {"actual": _A(dpt["overtime"]["actual"]), "budget": _A(dpt["overtime"]["budget"])}
+        out.append(row)
+    return {"entity": d.entities[code]["name"], "area": area,
+            "material_lines": f"{p['drivers'][AREAS[area]]['material_count']} of {p['drivers'][AREAS[area]]['line_count']}",
+            "top_drivers": out}
+
+
+def t_item(d: Data, entity, query, **_):
+    code = d.entity(entity)
+    if code == "group":
+        raise ValueError("Ask about an item within one subsidiary")
+    p = d.pack(code)
+    q = str(query).lower().strip()
+    reasons = p.get("fm_reasons", {})
+    hits = []
+    for s in p["revenue_by_sku"]:
+        if q in s["sku_code"].lower() or q in s["description"].lower() or q == s["category"].lower():
+            hits.append({"type": "product", **_sku_detail(s, reasons.get(s["sku_code"]))})
+    for g in p["ga_by_account"]:
+        if q in g["gl_account"] or q in g["description"].lower():
+            hits.append({"type": "G&A account", "id": g["gl_account"], "item": g["description"],
+                         "actual": _A(g["actual"]), "budget": _A(g["budget"]), "variance": _V(-g["variance"]),
+                         "variance_pct": _P(None if g["variance_pct"] is None else -g["variance_pct"]),
+                         "position": g["position"], "material": g["material"],
+                         "finance_manager_reason": reasons.get(g["gl_account"], "not supplied")})
+    for x in p["payroll_by_dept"]:
+        if q in x["cost_center"].lower() or q in x["department"].lower():
+            hits.append({"type": "payroll department", "id": x["cost_center"], "item": x["department"],
+                         "actual": _A(x["actual"]), "budget": _A(x["budget"]), "variance": _V(-x["variance"]),
+                         "variance_pct": _P(None if x["variance_pct"] is None else -x["variance_pct"]),
+                         "position": x["position"], "material": x["material"],
+                         "headcount_closing": x["headcount_closing"],
+                         "overtime": {"actual": _A(x["overtime"]["actual"]), "budget": _A(x["overtime"]["budget"])},
+                         "cost_per_head_month": {"actual": f"AED {x['cost_per_head_month']['actual']:.2f}",
+                                                 "budget": f"AED {x['cost_per_head_month']['budget']:.2f}"},
+                         "finance_manager_reason": reasons.get(x["cost_center"], "not supplied")})
+    if not hits:
+        raise ValueError(f"No product, G&A account or department matches {query!r} in {d.entities[code]['short']}")
+    return {"entity": d.entities[code]["name"], "matches": hits[:6]}
+
+
+def t_outlook(d: Data, entity, **_):
+    code = d.entity(entity)
+    if code == "group":
+        if not d.cons:
+            raise ValueError("The group has not been consolidated yet in this session")
+        o = d.cons["outlook"]
+        g = o["group"]
+        return {"entity": "Falcon Crest Group", "horizon": "full year 2026 (YTD Oct actuals + Nov-Dec forecast)",
+                "lines": {lab: {"latest_estimate": _A(g[k]["latest_estimate"]), "full_year_budget": _A(g[k]["fy_budget"]),
+                                "vs_budget": _V(g[k]["le_vs_budget"]), "vs_budget_pct": _P(g[k]["le_vs_budget_pct"])}
+                          for k, lab, _s in LINES},
+                "by_subsidiary": [{"entity": e["entity_name"],
+                                   "operating_profit_latest_estimate": _A(e["operating_result"]["latest_estimate"]),
+                                   "full_year_budget": _A(e["operating_result"]["fy_budget"]),
+                                   "vs_budget": _V(e["operating_result"]["le_vs_budget"]),
+                                   "sensitivity": (e.get("sensitivity") or {}).get("name"),
+                                   "sensitivity_operating_profit": _V((e.get("sensitivity") or {}).get("impact", {})
+                                                                      .get("operating_result"))}
+                                  for e in o["entities"]],
+                "sensitivities_total_operating_profit": _V(o.get("sensitivities_total_op"))}
+    p = d.pack(code)
+    f = p["forecast"]
+    lines = {}
+    for k, lab, s in LINES:
+        v = f["pnl"][k]
+        lines[lab] = {"ytd_actual": _A(v["ytd_actual"]), "nov_dec_forecast": _A(v["forecast"]),
+                      "latest_estimate": _A(v["latest_estimate"]), "full_year_budget": _A(v["fy_budget"]),
+                      "vs_budget": _V(s * v["le_vs_budget"])}
+    sens = f.get("sensitivity") or {}
+    return {"entity": d.entities[code]["name"], "method": f["method"], "lines": lines,
+            "finance_manager_assumptions": [{"item": a["item"], "assumption": a["description"], "reason": a["reason"],
+                                             "operating_profit_vs_trend": _V(a["impact_vs_trend_op"])}
+                                            for a in f["assumptions_applied"] if abs(a["impact_vs_trend_op"]) >= 500],
+            "sensitivity": {"name": sens.get("name"), "description": sens.get("description"),
+                            "operating_profit_impact": _V(sens.get("impact", {}).get("operating_result")),
+                            "operating_profit_latest_estimate_with_it": _A(sens.get("operating_result_le"))} if sens else None}
+
+
+def _match_skus(rows, target):
+    t = str(target).lower().strip()
+    if t in ("all", "everything", "all products"):
+        return rows
+    hit = [r for r in rows if t == r["id"].lower() or t in r["item"].lower()]
+    return hit or [r for r in rows if t in r["category"].lower()]
+
+
+def t_what_if(d: Data, entity, changes=None, headcount_changes=None, **_):
+    """Re-run Nov-Dec in code with % changes to price / unit cost / volume, and headcount changes."""
+    code = d.entity(entity)
+    codes = list(d.entities) if code == "group" else [code]
+    changes, headcount_changes = changes or [], headcount_changes or []
+    if not changes and not headcount_changes:
+        raise ValueError("Give at least one change")
+    total, detail = 0.0, []
+    base_le = 0.0
+    for c in codes:
+        p = d.pack(c)
+        f = p["forecast"]
+        base_le += f["pnl"]["operating_result"]["latest_estimate"]
+        for ch in changes:
+            lever, pct = ch.get("lever"), float(ch.get("pct", 0)) / 100
+            if lever not in ("price", "unit_cost", "volume"):
+                raise ValueError("lever must be price, unit_cost or volume")
+            rows = _match_skus(f["sku"], ch.get("target", "all"))
+            if not rows:
+                if code == "group":
+                    continue
+                raise ValueError(f"No product or category matches {ch.get('target')!r} in {d.entities[c]['short']}")
+            rev = sum(r["forecast"]["revenue"] for r in rows)
+            cogs = sum(r["forecast"]["cogs"] for r in rows)
+            d_rev = rev * pct if lever in ("price", "volume") else 0.0
+            d_cogs = cogs * pct if lever in ("unit_cost", "volume") else 0.0
+            d_op = d_rev - d_cogs
+            total += d_op
+            detail.append({"entity": d.entities[c]["short"], "change": f"{lever.replace('_', ' ')} {ch.get('pct'):+g}%",
+                           "items": [r["item"] for r in rows],
+                           "nov_dec_revenue_before": _A(rev), "nov_dec_revenue_change": _V(d_rev),
+                           "nov_dec_cost_of_goods_change": _V(d_cogs), "operating_profit_change": _V(d_op)})
+        for hc in headcount_changes:
+            q = str(hc.get("department", "")).lower()
+            rows = [r for r in f["payroll"] if q and (q in r["item"].lower() or q == r["id"].lower())]
+            if not rows:
+                if code == "group":
+                    continue
+                raise ValueError(f"No department matches {hc.get('department')!r} in {d.entities[c]['short']}")
+            r = rows[0]
+            months = [m for m in r["by_month"].values() if m["headcount"]]
+            per_head = sum(m["cost"] / m["headcount"] for m in months) / len(months)
+            n = float(hc.get("change", 0))
+            d_op = -per_head * n * len(r["by_month"])
+            total += d_op
+            detail.append({"entity": d.entities[c]["short"], "change": f"{r['item']} headcount {n:+g} from November",
+                           "cost_per_head_month": f"AED {per_head:.2f}", "operating_profit_change": _V(d_op)})
+    if not detail:
+        raise ValueError("Nothing in the data matches those changes")
+    budget = sum(d.pack(c)["forecast"]["pnl"]["operating_result"]["fy_budget"] for c in codes)
+    return {"scope": "Falcon Crest Group" if code == "group" else d.entities[code]["name"],
+            "applies_to": "November-December forecast only; YTD actuals unchanged; not part of the approved forecast",
+            "changes": detail, "operating_profit_change_total": _V(total),
+            "operating_profit_latest_estimate_before": _A(base_le),
+            "operating_profit_latest_estimate_after": _A(base_le + total),
+            "full_year_budget": _A(budget), "after_vs_budget": _V(base_le + total - budget)}
+
+
+def t_review(d: Data, **_):
+    if not d.review:
+        return {"group_review": "not run yet"}
+    r = d.review
+    return {"status": r["status"], "checks": [{"id": c["id"], "check": c["check"], "status": c["status"]}
+                                              for c in r["checks"]],
+            "discrepancies": [{"id": x["id"], "entity": x["entity_name"], "issue": x["title"], "detail": x["detail"]}
+                              for x in r["discrepancies"]],
+            "resolved_from_previous_review": [{"id": x["id"], "issue": x["title"], "status": x["status"]}
+                                              for x in r.get("resolution_log", [])],
+            "query_emails": [{"subject": e["subject"], "status": e["status"]} for e in d.emails]}
+
+
+def t_contribution(d: Data, **_):
+    if not d.cons:
+        raise ValueError("The group has not been consolidated yet in this session")
+    return {"operating_profit_variance_by_subsidiary": [
+        {"entity": c["entity_name"], "operating_profit": _A(c["operating_result"]["actual"]),
+         "budget": _A(c["operating_result"]["budget"]), "variance": _V(c["operating_result"]["variance"]),
+         "share_of_group_variance": _P(c["share_of_group_variance"])} for c in d.cons["contribution"]],
+        "intercompany_eliminations": [{"entry": e["description"], "amount": _A(e["actual"]),
+                                       "balance_sheet": e["balance_sheet"]} for e in d.cons["elimination_entries"]],
+        "new_unbudgeted_products": [{"entity": n["entity_name"], "item": n["item"], "revenue": _A(n["actual"])}
+                                    for n in d.cons["new_skus"]]}
+
+
+ENT = {"type": "string", "description": "'group', or a subsidiary name such as 'Dune & Date Foods' or 'Mirage Sips'"}
+TOOLS = [
+    {"name": "list_entities", "description": "Which subsidiaries have packs, their approval status, whether the group "
+     "is consolidated, and the materiality rules.", "input_schema": {"type": "object", "properties": {}}},
+    {"name": "pnl_summary", "description": "YTD P&L (revenue, COGS, gross profit, G&A, payroll, operating profit) "
+     "actual vs budget with variances and gross margin, for a subsidiary or the consolidated group.",
+     "input_schema": {"type": "object", "properties": {"entity": ENT}, "required": ["entity"]}},
+    {"name": "top_drivers", "description": "Top variance drivers for one area, with price/volume/cost effects and the "
+     "Finance Manager's reasons. Areas: revenue, gross_profit, ga, payroll.",
+     "input_schema": {"type": "object", "properties": {"entity": ENT, "area": {"type": "string",
+                      "enum": ["revenue", "gross_profit", "ga", "payroll"]}}, "required": ["entity", "area"]}},
+    {"name": "item_detail", "description": "Full detail for a product (SKU), product category, G&A account or "
+     "payroll department in one subsidiary: YTD vs budget, quantity, price, unit cost, effects, headcount, reason.",
+     "input_schema": {"type": "object", "properties": {"entity": ENT, "query": {"type": "string",
+                      "description": "Name, code or category, e.g. 'basmati', 'rice', 'DDF-1001', 'legal', 'Finance'"}},
+                      "required": ["entity", "query"]}},
+    {"name": "full_year_outlook", "description": "Full-year latest estimate (YTD actuals + Nov-Dec forecast) vs "
+     "full-year budget, the Finance Manager's forecast assumptions and the sensitivity.",
+     "input_schema": {"type": "object", "properties": {"entity": ENT}, "required": ["entity"]}},
+    {"name": "what_if", "description": "Scenario run in code on the Nov-Dec forecast: % change to price, unit cost or "
+     "volume for products, a category or 'all', and/or headcount changes by department. Returns the change in "
+     "full-year operating profit. Use for every 'what if' question.",
+     "input_schema": {"type": "object", "properties": {
+         "entity": ENT,
+         "changes": {"type": "array", "items": {"type": "object", "properties": {
+             "target": {"type": "string", "description": "Product name/code, category (e.g. 'rice', 'Carbonates') or 'all'"},
+             "lever": {"type": "string", "enum": ["price", "unit_cost", "volume"]},
+             "pct": {"type": "number", "description": "Percent change, e.g. 10 for +10%, -5 for -5%"}},
+             "required": ["target", "lever", "pct"]}},
+         "headcount_changes": {"type": "array", "items": {"type": "object", "properties": {
+             "department": {"type": "string"}, "change": {"type": "number", "description": "e.g. -2 or 1"}},
+             "required": ["department", "change"]}}},
+         "required": ["entity"]}},
+    {"name": "group_review_status", "description": "Latest FAI Grp. Agent review: checks G1-G6, discrepancies, items "
+     "resolved since the previous review and query emails.", "input_schema": {"type": "object", "properties": {}}},
+    {"name": "group_contribution", "description": "How much each subsidiary contributed to the group operating profit "
+     "variance, intercompany eliminations and new unbudgeted products.",
+     "input_schema": {"type": "object", "properties": {}}},
+]
+FUNCS = {"list_entities": t_list_entities, "pnl_summary": t_pnl, "top_drivers": t_drivers, "item_detail": t_item,
+         "full_year_outlook": t_outlook, "what_if": t_what_if, "group_review_status": t_review,
+         "group_contribution": t_contribution}
+
+
+def run_tool(d: Data, name: str, args: dict) -> dict:
+    try:
+        return {"ok": True, "result": FUNCS[name](d, **(args or {}))}
+    except Exception as e:  # tool errors go back to Claude as text, it can retry or explain
+        return {"ok": False, "error": str(e)}
+
+
+# ------------------------------------------------------------------ answer check
+def check_answer(text: str, tool_results: list) -> dict:
+    allowed = chk.allowed_numbers({"tool_results": tool_results})
+    errors, n = [], 0
+    for rx, unit, tol in ((chk.M_RE, "m", 0.0051), (chk.K_RE, "k", 0.51), (chk.AED_RE, "aed", 0.0051),
+                          (chk.PCT_RE, "pct", 0.051)):
+        for mt in rx.finditer(text):
+            n += 1
+            if not chk._in(chk._num(mt.group(1)), allowed[unit], tol):
+                errors.append({"rule": "number_not_in_data", "where": "answer",
+                               "detail": f"'{mt.group(0)}' is not in what FAI's tools returned"})
+    errors += chk.style_errors([("answer", text, None)])
+    if len(text.split()) > 180:
+        errors.append({"rule": "too_long", "where": "answer", "detail": f"{len(text.split())} words (limit 150)"})
+    return {"status": "PASS" if not errors else "FAIL", "numbers_checked": n, "errors": errors}
+
+
+# ------------------------------------------------------------------ the loop
+def ask(client, question: str, d: Data, history: list | None = None, model: str = llm.DEFAULT_MODEL,
+        effort: str | None = "low") -> dict:
+    """Returns {"status": PASS | withheld, "answer", "check", "steps": [tool calls], "calls": [usage]}."""
+    msgs = [m for m in (history or [])][-6:] + [{"role": "user", "content": question}]
+    steps, results, calls = [], [], []
+    rewrites = 0
+    for _round in range(MAX_TOOL_ROUNDS + 2):
+        t0 = time.perf_counter()
+        extra = {"output_config": {"effort": effort}} if effort else None
+        resp = client.messages.create(model=model, max_tokens=8000, system=SYSTEM, tools=TOOLS, messages=msgs,
+                                      extra_body=extra)
+        usage = {"input_tokens": resp.usage.input_tokens, "output_tokens": resp.usage.output_tokens}
+        calls.append({"attempt": len(calls) + 1, "model": model, "effort": effort, **usage,
+                      "seconds": round(time.perf_counter() - t0, 1), "cost_usd": llm.cost_usd(model, usage),
+                      "stop_reason": resp.stop_reason})
+        uses = [b for b in resp.content if getattr(b, "type", "") == "tool_use"]
+        if uses and len(steps) < MAX_TOOL_ROUNDS * 3:
+            msgs = msgs + [{"role": "assistant", "content": resp.content}]
+            out = []
+            for u in uses:
+                r = run_tool(d, u.name, u.input)
+                steps.append({"tool": u.name, "input": u.input, "ok": r["ok"],
+                              "error": r.get("error")})
+                results.append(r)
+                out.append({"type": "tool_result", "tool_use_id": u.id,
+                            "content": json.dumps(r, ensure_ascii=False, default=str)})
+            msgs = msgs + [{"role": "user", "content": out}]
+            continue
+        text = "".join(getattr(b, "text", "") for b in resp.content if getattr(b, "type", "") == "text").strip()
+        check = check_answer(text, results)
+        calls[-1]["check"] = check["status"]
+        calls[-1]["error_detail"] = "; ".join(e["detail"] for e in check["errors"][:5])
+        if check["status"] == "PASS" or rewrites >= 1:
+            return {"status": "PASS" if check["status"] == "PASS" else "withheld", "answer": text, "check": check,
+                    "steps": steps, "calls": calls}
+        rewrites += 1
+        msgs = msgs + [{"role": "assistant", "content": resp.content},
+                       {"role": "user", "content": "FAI's checker could not trace these numbers to the tool results. "
+                        "Rewrite the answer using only figures the tools returned (call a tool again if needed):\n"
+                        + json.dumps(check["errors"], ensure_ascii=False)}]
+    return {"status": "withheld", "answer": "", "check": {"status": "FAIL", "errors": [
+        {"rule": "too_many_steps", "where": "answer", "detail": "no answer after the maximum number of steps"}]},
+        "steps": steps, "calls": calls}

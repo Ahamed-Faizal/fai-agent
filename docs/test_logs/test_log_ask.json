@@ -1,0 +1,50 @@
+[
+  {
+    "type": "Standard",
+    "case": "P&L tool returns the engine's figures in house style",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "What-if is run in code: rice price +5% for Nov-Dec is about twice the 1-month sensitivity (AED 152k)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "What-if on headcount uses the department's cost per head",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Unknown item returns an error to Claude instead of crashing",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Answer that quotes tool figures passes the checker",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Invented number is sent back once and fixed",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Invented number twice: the answer is withheld",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "House style applies to answers too ('operating result', pts)",
+    "result": "PASS",
+    "detail": ""
+  }
+]
