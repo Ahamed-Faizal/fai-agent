@@ -26,7 +26,7 @@ An AI agent that automates the month-end FP&A cycle for a multi-entity group: fr
 app.py                 Streamlit web app (5 screens + execution log)
 fai/                   Engine, forecast, checker, workflow, group agent, report and deck builders
 fai/fai_llm.py         Live Claude calls with the check-and-rewrite loop and cost logging
-fai/fai_ask.py         Ask FAI: 8 read-only/what-if tools, tool-use loop and answer checker
+fai/fai_ask.py         Ask FAI: 9 tools (look-ups, what-if, goal-seek), tool-use loop and answer checker
 fai/fai_pipeline.py    The steps the app calls (no UI code, fully testable)
 fai/prompts/           Claude instructions for subsidiary and group commentary
 fai/assumptions/       Finance Manager forecast assumptions and reasons (synthetic)
@@ -43,7 +43,7 @@ cd fai
 python test_fai_sub_engine.py     # 42 tests
 python test_fai_grp_agent.py      # 20 tests
 python test_fai_forecast.py       # 16 tests
-python test_fai_ask.py            # 8 tests
+python test_fai_ask.py            # 10 tests
 python scenario_month_end.py      # two-round month-end scenario
 ```
 

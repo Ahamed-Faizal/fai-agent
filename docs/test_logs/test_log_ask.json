@@ -18,6 +18,18 @@
     "detail": ""
   },
   {
+    "type": "Standard",
+    "case": "Goal-seek: 20% gross margin on rice needs +4.7% price or -4.5% unit cost (worked back in code)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Goal-seek flags an impossible target instead of quoting it as a plan",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
     "type": "Challenging",
     "case": "Unknown item returns an error to Claude instead of crashing",
     "result": "PASS",

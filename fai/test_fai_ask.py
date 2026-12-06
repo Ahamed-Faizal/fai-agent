@@ -75,6 +75,24 @@ def _():
     assert r["operating_profit_change_total"].startswith("+AED"), r
 
 
+@case("Goal-seek: 20% gross margin on rice needs +4.7% price or -4.5% unit cost (worked back in code)")
+def _():
+    r = A.run_tool(D, "goal_seek", {"entity": "Dune & Date Foods", "metric": "gross_margin", "target": "20",
+                                    "items": "rice"})["result"]
+    t = r["all_items_together"]
+    assert (t["price_change_needed"], t["or_unit_cost_change_needed"]) == ("+4.7%", "-4.5%"), t
+    b = r["per_item"][0]["option_price"]["price_per_unit"]
+    assert b == "AED 36.82 to AED 38.50", b      # (38.50 - 30.80) / 38.50 = 20.0%
+
+
+@case("Goal-seek flags an impossible target instead of quoting it as a plan", "Challenging")
+def _():
+    r = A.run_tool(D, "goal_seek", {"entity": "Mirage Sips", "metric": "operating_profit", "target": "budget",
+                                    "items": "carbonates"})["result"]
+    assert r["options"]["unit_cost"]["realism"].startswith("impossible"), r["options"]
+    assert r["options"]["price"]["realism"].startswith("unrealistic"), r["options"]
+
+
 @case("Unknown item returns an error to Claude instead of crashing", "Challenging")
 def _():
     r = A.run_tool(D, "item_detail", {"entity": "Mirage Sips", "query": "unicorn"})

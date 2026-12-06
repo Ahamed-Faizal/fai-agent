@@ -29,8 +29,10 @@ and its subsidiaries (synthetic demo data, amounts in AED, period YTD Oct-2026).
 How you work:
 - Get every figure from the tools. Never calculate, add, subtract, convert or estimate a number yourself; if you
   need a figure the tools do not return, say that FAI does not have it.
-- For "what if" questions call what_if; it re-runs the Nov-Dec forecast in code. Say that the scenario changes
-  only the November-December forecast, and that it is not in the approved forecast.
+- For "what if" questions call what_if; it re-runs the Nov-Dec forecast in code. For "how do we reach / what
+  would it take" questions (a target margin, budget, a profit figure) call goal_seek. Say that scenarios change
+  only the November-December forecast and are not in the approved forecast. Give both options (price and
+  cost) when the tool returns both, and say plainly when a change is unrealistic.
 - Reasons ("why") come only from the Finance Manager's reasons in the tool results. If there is none, say the
   reason has not been confirmed by the Finance Manager.
 - Copy amounts exactly as the tools give them (AED 1.47m, AED 158k): never change m to k, and drop a minus sign
@@ -319,6 +321,93 @@ def t_what_if(d: Data, entity, changes=None, headcount_changes=None, **_):
             "full_year_budget": _A(budget), "after_vs_budget": _V(base_le + total - budget)}
 
 
+def _realism(x: float, lever: str) -> str:
+    """Plain label for a % change needed within two months."""
+    if lever == "unit_cost" and x <= -1:
+        return "impossible (cost would fall below zero)"
+    a = abs(x)
+    if a <= 0.05:
+        return "modest (5% or less)"
+    if a <= 0.15:
+        return "large (5-15%)"
+    return "unrealistic in two months (over 15%)"
+
+
+def t_goal_seek(d: Data, entity, metric, target, items="all", **_):
+    """Work back from a target, in code: the price or unit cost change needed on the chosen products."""
+    code = d.entity(entity)
+    if code == "group":
+        raise ValueError("Goal-seek one subsidiary at a time")
+    f = d.pack(code)["forecast"]
+    rows = _match_skus(f["sku"], items)
+    if not rows:
+        raise ValueError(f"No product or category matches {items!r} in {d.entities[code]['short']}")
+    ytd = d.pack(code)["revenue_by_sku"]
+    out = {"entity": d.entities[code]["name"], "items": [r["item"] for r in rows],
+           "applies_to": "November-December forecast, as a change from 1 November; not part of the approved forecast"}
+
+    def _per_unit(r):
+        q = r["forecast"]["qty"] or 1
+        return r["forecast"]["revenue"] / q, r["forecast"]["cogs"] / q
+
+    if metric == "gross_margin":
+        m = float(target) / 100
+        if not 0 < m < 1:
+            raise ValueError("target gross margin must be between 0 and 100 (%)")
+        per_item = []
+        for r in rows:
+            R, K = r["forecast"]["revenue"], r["forecast"]["cogs"]
+            if R <= 0:
+                continue
+            price_x = K / (R * (1 - m)) - 1
+            cost_y = R * (1 - m) / K - 1
+            p_u, c_u = _per_unit(r)
+            s = next((x for x in ytd if x["sku_code"] == r["id"]), None)
+            per_item.append({
+                "item": r["item"],
+                "ytd_gross_margin": f"{s['gp_margin']['actual']:.1f}%" if s else None,
+                "nov_dec_forecast_gross_margin": f"{(R - K) / R * 100:.1f}%",
+                "option_price": {"price_change_needed": f"{price_x * 100:+.1f}%",
+                                 "realism": _realism(price_x, "price"),
+                                 "price_per_unit": f"AED {p_u:.2f} to AED {p_u * (1 + price_x):.2f}",
+                                 "operating_profit_change_nov_dec": _V(R * price_x)},
+                "option_cost": {"unit_cost_change_needed": f"{cost_y * 100:+.1f}%",
+                                "realism": _realism(cost_y, "unit_cost"),
+                                "cost_per_unit": f"AED {c_u:.2f} to AED {c_u * (1 + cost_y):.2f}",
+                                "operating_profit_change_nov_dec": _V(-K * cost_y)}})
+        R = sum(r["forecast"]["revenue"] for r in rows)
+        K = sum(r["forecast"]["cogs"] for r in rows)
+        px, cy = K / (R * (1 - m)) - 1, R * (1 - m) / K - 1
+        out.update({"target": f"{m * 100:.1f}% gross margin", "per_item": per_item,
+                    "all_items_together": {"nov_dec_forecast_gross_margin": f"{(R - K) / R * 100:.1f}%",
+                                           "price_change_needed": f"{px * 100:+.1f}%",
+                                           "price_option_operating_profit_change": _V(R * px),
+                                           "or_unit_cost_change_needed": f"{cy * 100:+.1f}%",
+                                           "cost_option_operating_profit_change": _V(-K * cy)},
+                    "note": "Already at or above target if the change needed is zero or negative."})
+        return out
+    if metric == "operating_profit":
+        le = f["pnl"]["operating_result"]["latest_estimate"]
+        fy = f["pnl"]["operating_result"]["fy_budget"]
+        goal = fy if str(target).lower() in ("budget", "full-year budget") else float(target)
+        gap = goal - le
+        R = sum(r["forecast"]["revenue"] for r in rows)
+        K = sum(r["forecast"]["cogs"] for r in rows)
+        GP = R - K
+        out.update({"target": f"full-year operating profit {_A(goal)}",
+                    "latest_estimate": _A(le), "gap_to_close": _V(gap),
+                    "nov_dec_revenue_of_items": _A(R),
+                    "options": {
+                        "price": {"change_needed": f"{gap / R * 100:+.1f}%",
+                                  "realism": _realism(gap / R, "price")} if R else None,
+                        "unit_cost": {"change_needed": f"{-gap / K * 100:+.1f}%",
+                                      "realism": _realism(-gap / K, "unit_cost")} if K else None,
+                        "volume": {"change_needed": f"{gap / GP * 100:+.1f}%",
+                                   "realism": _realism(gap / GP, "volume")} if GP > 0 else None}})
+        return out
+    raise ValueError("metric must be gross_margin or operating_profit")
+
+
 def t_review(d: Data, **_):
     if not d.review:
         return {"group_review": "not run yet"}
@@ -378,6 +467,16 @@ TOOLS = [
              "department": {"type": "string"}, "change": {"type": "number", "description": "e.g. -2 or 1"}},
              "required": ["department", "change"]}}},
          "required": ["entity"]}},
+    {"name": "goal_seek", "description": "Work back from a target, in code: the price or unit cost change needed "
+     "on chosen products from 1 November to reach a target gross margin (%) or a full-year operating profit "
+     "(AED amount or 'budget'). Use for every 'how do we reach / what do we need' question.",
+     "input_schema": {"type": "object", "properties": {
+         "entity": ENT,
+         "metric": {"type": "string", "enum": ["gross_margin", "operating_profit"]},
+         "target": {"type": "string", "description": "Gross margin in %, e.g. '20'; or operating profit in AED, "
+                    "e.g. '9000000', or 'budget'"},
+         "items": {"type": "string", "description": "Product name/code, category (e.g. 'rice') or 'all'"}},
+         "required": ["entity", "metric", "target"]}},
     {"name": "group_review_status", "description": "Latest FAI Grp. Agent review: checks G1-G6, discrepancies, items "
      "resolved since the previous review and query emails.", "input_schema": {"type": "object", "properties": {}}},
     {"name": "group_contribution", "description": "How much each subsidiary contributed to the group operating profit "
@@ -385,7 +484,7 @@ TOOLS = [
      "input_schema": {"type": "object", "properties": {}}},
 ]
 FUNCS = {"list_entities": t_list_entities, "pnl_summary": t_pnl, "top_drivers": t_drivers, "item_detail": t_item,
-         "full_year_outlook": t_outlook, "what_if": t_what_if, "group_review_status": t_review,
+         "full_year_outlook": t_outlook, "what_if": t_what_if, "goal_seek": t_goal_seek, "group_review_status": t_review,
          "group_contribution": t_contribution}
 
 
