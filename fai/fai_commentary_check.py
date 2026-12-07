@@ -211,7 +211,10 @@ def check(commentary: dict, payload: dict) -> dict:
                 errors.append({"rule": "unknown_driver", "where": f"sections.{sec}",
                                "detail": f"driver id {d.get('id')} is not in the top drivers for {sec}"})
                 continue
-            first = re.split(r"(?<=[.!?])\s", d.get("text", ""), maxsplit=1)[0].lower()
+            # the direction lives in the opening clause; effects that offset it may follow after ':' ';' or
+            # ', offset by' (live run 7 Dec: "AED 579k ahead of budget; ... offset by higher cost, adverse")
+            first = re.split(r"(?<=[.!?])\s|[:;]\s|,\s(?=(?:partly\s)?offset|but\s|while\s)",
+                             d.get("text", ""), maxsplit=1)[0].lower()
             for word in (src["direction"], src["position"]):
                 for bad in OPPOSITE.get(word, []):
                     if re.search(bad, first):

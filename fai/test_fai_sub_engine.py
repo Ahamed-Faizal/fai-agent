@@ -408,6 +408,22 @@ def _():
         c["data_notes"][2] = "Finance payroll variance AED 117k is borderline at 5.007% unrounded, so material."
     assert "unit_style" not in rules(mutate(f))
 
+
+@case("Live run 7 Dec: an offsetting adverse effect after the opening clause is not a contradiction", "Standard")
+def _():
+    def f(c):
+        d = c["sections"]["gross_profit"]["drivers"][2]
+        d["text"] = ("Medjool Dates Premium 1kg AED 579k (14.4%) ahead of budget; volume AED 562k, "
+                     "offset by higher purchase cost AED 255k, adverse.")
+    assert "direction_contradiction" not in rules(mutate(f))
+
+
+@case("A favourable driver described as adverse in its opening clause is still caught", "Challenging")
+def _():
+    def f(c):
+        c["sections"]["gross_profit"]["drivers"][2]["text"] = "Medjool Dates Premium 1kg AED 579k adverse: volume."
+    assert "direction_contradiction" in rules(mutate(f))
+
 if __name__ == "__main__":
     w = max(len(r[1]) for r in results)
     for kind, name, status, detail in results:

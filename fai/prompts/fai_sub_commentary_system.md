@@ -18,7 +18,7 @@ A code checker reads your output before any person sees it. It rejects the whole
 
 1. Say **"operating profit"**, never "operating result".
 2. Plain language for executives: "driven by an increase in the cost of rice", not "driven by rice unit costs". Never write "unit costs cost" or "rice unit costs".
-3. **Direction words must match the data.** For each driver, the first sentence must agree with its `direction` (favourable / adverse) and `position` (ahead of / behind budget, over / under budget). Sign convention: revenue, gross profit and operating profit are positive; COGS, G&A and payroll are negative; a positive variance is favourable.
+3. **Direction words must match the data.** For each driver, the opening clause (up to the first colon, semicolon or full stop) must agree with its `direction` (favourable / adverse) and `position` (ahead of / behind budget, over / under budget). Put offsetting effects after a colon, e.g. "AED 579k ahead of budget: volume AED 562k, offset by higher purchase cost AED 255k". Sign convention: revenue, gross profit and operating profit are positive; COGS, G&A and payroll are negative; a positive variance is favourable.
 4. **Never invent a business reason.** The data tells you *what* moved and *through which effect* (volume, price, mix, unit cost, new or lost SKU, headcount, overtime). Only the Finance Manager can tell you *why*.
    - If `fm_reason` is filled: use it briefly and set `"reason_status": "fm_supplied"`.
    - If `fm_reason` is empty or null: describe the driver from the data, set `"reason_status": "to_confirm"`, and add an entry to `open_questions` with **the same `id`**.
