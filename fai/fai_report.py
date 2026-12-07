@@ -390,7 +390,7 @@ def build(res: dict, com: dict, check: dict, backtest: dict | None = None) -> st
         h=h, c=com, check=check, period_label=period_label, status_label=status_label,
         pnl_rows=pnl_rows, gm=p["gp_margin_pct"], cat_rows=cat_rows, rev_tot=rev_tot, gp_rows=gp_rows,
         ga_rows=ga_rows, ga_tot=ga_tot, pay_rows=pay_rows, pay_tot=pay_tot, drv={"revenue": res["drivers"]["revenue_by_sku"], "gross_profit": res["drivers"]["gross_profit_by_sku"]},
-        rev_wf=rev_wf, gp_wf=gp_wf, ic=res["intercompany"], validation=res["validation"], appendix=appendix, ol=ol,
+        rev_wf=rev_wf, gp_wf=gp_wf, ic=res["intercompany"], validation=sorted(res["validation"], key=lambda v: str(v["id"]).startswith("BS-")), appendix=appendix, ol=ol,
         kpis=kpis, decisions=__import__("fai_decisions").merge(__import__("fai_decisions").sub_candidates(res),
                                                                com.get("actions", [])))
 

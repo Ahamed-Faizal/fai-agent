@@ -28,12 +28,14 @@ from pathlib import Path
 
 import pandas as pd
 
+import fai_bs_engine as bse
+
 # ----------------------------------------------------------------- settings
 MAT_PCT = 0.05          # 5%
 MAT_AED = 50_000.0      # AED 50k
 TOP_N = 5
 TOL = 1.0               # AED tolerance for tie-out checks
-ENGINE_VERSION = "0.1.0"
+ENGINE_VERSION = "0.2.0"  # 0.2: balance sheet, cash flow, working capital
 
 SHEETS = ["REPORT_INFO", "REV_COGS_SKU", "GA_EXP_NATURE", "PAYROLL_DEPT",
           "IC_TRANSACTIONS", "IC_BALANCES"]
@@ -95,6 +97,8 @@ def load_extract(path: str | Path) -> dict:
     if missing:
         raise ValueError(f"Extract is missing sheets: {missing}")
     data = {s: pd.read_excel(xl, s) for s in SHEETS[1:]}
+    # balance sheet sheets are optional: older extracts (P&L only) still run
+    data.update({s: pd.read_excel(xl, s) for s in bse.BS_SHEETS if s in xl.sheet_names})
     info_raw = pd.read_excel(xl, "REPORT_INFO", header=None).iloc[:12]
     data["info"] = {str(k): v for k, v in zip(info_raw[0], info_raw[1]) if pd.notna(k)}
     return data
@@ -391,6 +395,8 @@ def run(path: str | Path) -> dict:
     t0 = time.perf_counter()
     d = load_extract(path)
     checks, period_to = validate(d)
+    if bse.has_bs(d):
+        checks += bse.validate(d, period_to)
     info = d["info"]
     failed = [c for c in checks if c["status"] == "FAIL"]
 
@@ -502,11 +508,14 @@ def run(path: str | Path) -> dict:
         "drivers": drivers,
         "always_explain": always,
         "borderline": borderline,
+        "balance_sheet": bse.analyse(d, period_to, header["fiscal_year"]) if bse.has_bs(d) else None,
         "commentary": None,       # filled by Claude (next step)
         "open_items": [],         # questions to the Finance Manager
         "audit_log": [{"at": header["generated_at"], "event": "engine_run",
                        "by": "FAI Sub. Agent (calculation engine)",
-                       "detail": f"{len(checks)} checks passed"}],
+                       "detail": f"{sum(c['status'] == 'PASS' for c in checks)} checks passed"
+                                 + (f", {sum(c['status'] == 'WARN' for c in checks)} warnings"
+                                    if any(c['status'] == 'WARN' for c in checks) else "")}],
     })
     result["runtime_seconds"] = round(time.perf_counter() - t0, 3)
     return result

@@ -220,7 +220,7 @@ def _assumption_editor(code, version):
 def run_sub(code, extract, assumptions, version):
     s = S()
     with st.status(f"FAI Sub. Agent running for {ent_name(code)}…", expanded=True) as box:
-        st.write("Validating the extract (7 checks)…")
+        st.write("Validating the extract (P&L and balance sheet checks)…")
         prep = P.prepare_sub(extract, assumptions, version)
         if prep["blocked"]:
             box.update(label="Stopped: the extract failed validation", state="error")

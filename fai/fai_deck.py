@@ -661,7 +661,14 @@ def sub_deck(pkg: dict, com: dict, out: Path):
     # 10 controls
     s = d.slide(f"Controls & data quality | {short}", "Every number checked before it reached this deck",
                 notes="FAI differentiator: deterministic checks, AI commentary verified against data, human approval.")
-    checks = [(c["check"], c["status"]) for c in pkg["validation"]]
+    checks = [(c["check"], c["status"]) for c in pkg["validation"] if not str(c["id"]).startswith("BS-")]
+    bs_chk = [c for c in pkg["validation"] if str(c["id"]).startswith("BS-")]
+    if bs_chk:    # 15 balance sheet checks summarised on one line so the slide still fits
+        n_ok = sum(c["status"] == "PASS" for c in bs_chk)
+        worst = "FAIL" if any(c["status"] == "FAIL" for c in bs_chk) else (
+            "WARN" if n_ok < len(bs_chk) else "PASS")
+        checks.append((f"Balance sheet: {n_ok} of {len(bs_chk)} checks passed (balances, ledgers, cash flow, ageing)",
+                       worst))
     cchk = pkg.get("commentary_check", {})
     checks.append((f"Commentary checked against data ({cchk.get('numbers_checked', 0)} numbers)",
                    cchk.get("status", "PASS")))
@@ -669,7 +676,8 @@ def sub_deck(pkg: dict, com: dict, out: Path):
     for i, (txt, st) in enumerate(checks):
         yy = Inches(1.85 + i * 0.5)
         dot = s.shapes.add_shape(MSO_SHAPE.OVAL, Inches(0.55), yy + Inches(0.07), Inches(0.24), Inches(0.24))
-        dot.fill.solid(); dot.fill.fore_color.rgb = GREEN if st == "PASS" else RED; dot.line.fill.background()
+        dot.fill.solid(); dot.fill.fore_color.rgb = GREEN if st == "PASS" else (AMBER if st == "WARN" else RED)
+        dot.line.fill.background()
         d.text(s, Inches(0.95), yy, Inches(6.2), Inches(0.42), txt, size=13)
     d.box(s, Inches(7.5), Inches(1.45), Inches(5.33), Inches(2.3), fill=LIGHT, name="Approval panel")
     d.text(s, Inches(7.7), Inches(1.55), Inches(5), Inches(0.35), "HUMAN APPROVAL", size=12, bold=True, color=TEAL)
