@@ -11,7 +11,10 @@ New sheets, consistent with each extract's own P&L:
   HEADCOUNT_NATIONALITY  Emirati / expatriate split of closing headcount by department
 
 Design: closing cash is the balancing figure of the closing balance sheet, retained earnings of the opening one.
-Working-capital balances are set from target days (YTD basis: 304 days to 31 Oct; 365 days for FY2025).
+Opening working capital is set from target days on FY2025 (365 days). Closing receivables and payables are BUILT
+from the monthly P&L (review 7 Dec): each customer's unpaid share of its Oct, Sep and Aug invoices by credit terms,
+so the 0-30 bucket can never exceed October sales (likewise 31-60 vs September, 61-90 vs August). Payables use
+monthly purchases = cost of sales + stock build + supplier-paid overheads. No VAT is modelled (all figures net).
 """
 from __future__ import annotations
 
@@ -33,11 +36,14 @@ OPEN, CLOSE = "2025-12-31", "2026-10-31"
 CLOSE_D = date(2026, 10, 31)
 DAYS_YTD, DAYS_FY = 304, 365
 HEAD_FILL = PatternFill("solid", fgColor="DDEBF7")
+# unpaid share of the invoices raised 0-30 / 31-60 / 61-90 days ago, by credit terms
+PAID_PATTERN = {30: (.90, .12, .02), 45: (.94, .50, .04), 60: (.95, .70, .08)}
+NOT_SUPPLIER = "depreciation|rent|rental|bank|licen|insurance"   # overheads not bought on supplier credit
 
 CFG = {
     1100: dict(
         fy25_revenue=105_900_000, fy25_cogs=71_480_000,
-        dso=(45, 52), dio=(58, 68), dpo=(45, 48),          # (31-Dec-2025, 31-Oct-2026)
+        dso=45, dio=(58, 68), dpo=45,          # opening days at 31-Dec-2025; closing DIO target
         ic_rec_open=121_500.00,
         prepay=(905_000, 1_118_400), ppe=(6_800_000, None), capex=648_000, dividends=3_000_000,
         accruals=(2_104_000, 2_587_600), eosb_open=2_412_000, eosb_paid=346_800,
@@ -50,40 +56,44 @@ CFG = {
                       eosb=("220100", "Provision for end-of-service benefits"), share=("300100", "Share capital"),
                       re=("310100", "Retained earnings"), cyp=("390000", "Profit for the period")),
         ppe_cost_open=11_950_000,
-        customers=[  # name, channel, terms, weight, (current, 31-60, 61-90, 90+) share of balance
-            ("C-1001", "Saffron Bay Hypermarkets", "Retail", 60, 4.10, (.52, .14, .05, .29)),
-            ("C-1002", "Palmgrove Retail LLC", "Retail", 60, 2.90, (.70, .24, .06, 0)),
-            ("C-1003", "Oryx Hospitality Group", "HoReCa", 45, 1.90, (.45, .21, .34, 0)),
-            ("C-1004", "Falaj Fresh Markets", "Retail", 60, 1.60, (.78, .22, 0, 0)),
-            ("C-1005", "Crescent Catering Services", "HoReCa", 45, 1.30, (.66, .24, .07, .03)),
-            ("C-1006", "Lantern Lane Grocers", "Retail", 45, 0.95, (.80, .20, 0, 0)),
-            ("C-1007", "Dhow Harbour Hotels", "HoReCa", 45, 0.80, (.74, .26, 0, 0)),
-            ("C-1008", "Sandpiper Convenience Stores", "Retail", 30, 0.70, (.90, .10, 0, 0)),
-            ("C-1009", "Ghaf Tree Supermarkets", "Retail", 60, 0.62, (.81, .19, 0, 0)),
-            ("C-1010", "Al Qudra Event Caterers", "HoReCa", 30, 0.45, (.60, .25, .15, 0)),
-            ("C-1011", "Blue Lagoon Resorts", "HoReCa", 45, 0.38, (.85, .15, 0, 0)),
-            ("C-1012", "Corniche Mini Marts", "Retail", 30, 0.30, (.92, .08, 0, 0)),
-            ("C-1013", "Sundial Office Pantries", "Other", 30, 0.17, (1, 0, 0, 0)),
-            ("C-1014", "Other customers (41 accounts)", "Various", 30, 0.52, (.82, .12, .04, .02))],
+        # customers: id, name, revenue channel, terms, share of that channel's monthly sales,
+        #            unpaid share of Oct / Sep / Aug invoices (None = normal for the terms), over-90 balance
+        customers=[
+            ("C-1001", "Saffron Bay Hypermarkets", "Retail", 60, .24, (.96, 1.0, .125), 1_150_000),  # disputed promo deductions
+            ("C-1002", "Palmgrove Retail LLC", "Retail", 60, .17, None, 0),
+            ("C-1003", "Oryx Hospitality Group", "HoReCa", 45, .20, (.94, .85, .45), 0),           # slow since summer
+            ("C-1004", "Falaj Fresh Markets", "Retail", 60, .10, None, 0),
+            ("C-1005", "Crescent Catering Services", "HoReCa", 45, .15, None, 38_500),
+            ("C-1006", "Lantern Lane Grocers", "Retail", 45, .07, None, 0),
+            ("C-1007", "Dhow Harbour Hotels", "HoReCa", 45, .12, None, 0),
+            ("C-1008", "Sandpiper Convenience Stores", "Retail", 30, .06, None, 0),
+            ("C-1009", "Ghaf Tree Supermarkets", "Retail", 60, .05, None, 0),
+            ("C-1010", "Al Qudra Event Caterers", "HoReCa", 30, .06, (.90, .35, .15), 0),
+            ("C-1011", "Blue Lagoon Resorts", "HoReCa", 45, .05, None, 0),
+            ("C-1012", "Corniche Mini Marts", "Retail", 30, .03, None, 0),
+            ("C-1013", "Sundial Office Pantries", "HoReCa", 30, .03, None, 0)],
+        other_customers=("C-1099", "Other customers (41 accounts)", 30, 24_600),
+        # suppliers: id, name, category, share of monthly purchases, terms, unpaid pattern (None = normal)
         suppliers=[
-            ("V-2001", "Golden Paddy Exports", "Rice", 3.20, (.62, .30, .08, 0)),
-            ("V-2002", "Riverbend Grains Trading", "Rice & grains", 2.10, (.70, .30, 0, 0)),
-            ("V-2003", "Medina Palm Date Farms", "Dates", 1.60, (.80, .20, 0, 0)),
-            ("V-2004", "Arabian Pack Solutions", "Packaging", 0.90, (.85, .15, 0, 0)),
-            ("V-2005", "Coastline Logistics FZE", "Logistics", 0.70, (.90, .10, 0, 0)),
-            ("V-2006", "Highland Nut Traders", "Nuts", 0.62, (.75, .25, 0, 0)),
-            ("V-2007", "Spice Route Importers", "Spices", 0.48, (.70, .20, .10, 0)),
-            ("V-2008", "Durra Facilities Management", "Services", 0.25, (1, 0, 0, 0)),
-            ("V-2009", "Other suppliers (63 accounts)", "Various", 0.55, (.84, .13, .03, 0))],
+            ("V-2001", "Golden Paddy Exports", "Rice", .26, 60, None),
+            ("V-2002", "Riverbend Grains Trading", "Rice & grains", .16, 60, None),
+            ("V-2003", "Medina Palm Date Farms", "Dates", .14, 45, None),
+            ("V-2004", "Arabian Pack Solutions", "Packaging", .07, 60, None),
+            ("V-2005", "Coastline Logistics FZE", "Logistics", .05, 30, None),
+            ("V-2006", "Highland Nut Traders", "Nuts", .06, 45, None),
+            ("V-2007", "Spice Route Importers", "Spices", .04, 45, (.94, .60, .25)),   # invoices on hold: short weights
+            ("V-2008", "Durra Facilities Management", "Services", .02, 30, None)],
+        other_suppliers=("V-2099", "Other suppliers (63 accounts)", 30),
+        dep_in_cogs=70_000,  # monthly depreciation of warehouse racking, forklifts and delivery vans (inside cost of sales)
         near_expiry={  # sku: (share of inventory, days to expiry) - the stories behind the top 5
-            "DDF-1003": (0.035, 58), "DDF-5001": (0.025, 34), "DDF-5002": (0.014, 71),
+            "DDF-1003": (0.035, 58), "DDF-5001": (0.0075, 34), "DDF-5002": (0.014, 71),
             "DDF-1004": (0.012, 83), "DDF-4003": (0.006, 49)},
         long_life={"DDF-2001": 0.24, "DDF-2002": 0.16},  # rice bought ahead of supplier price rises
-        emirati={"CC-ADM": 3, "CC-FIN": 3, "CC-HR": 2, "CC-LOG": 0, "CC-SAL": 2, "CC-WHS": 0},
+        emirati={"CC-ADM": 5, "CC-FIN": 6, "CC-HR": 5, "CC-LOG": 5, "CC-SAL": 10, "CC-WHS": 6},
     ),
     1200: dict(
         fy25_revenue=84_100_000, fy25_cogs=48_520_000,
-        dso=(50, 58), dio=(38, 41), dpo=(52, 55),
+        dso=48, dio=(38, 41), dpo=50,
         ic_rec_open=0.0,
         prepay=(702_000, 846_300), ppe=(4_600_000, None), capex=1_920_000, dividends=2_000_000,
         accruals=(1_812_000, 2_298_500), eosb_open=2_104_000, eosb_paid=298_400,
@@ -97,31 +107,32 @@ CFG = {
                       re=("32100", "Retained earnings"), cyp=("39000", "Profit for the period")),
         ppe_cost_open=9_250_000,
         customers=[
-            ("CU-3001", "Swift Stop Convenience", "Retail", 45, 3.40, (.55, .18, .09, .18)),
-            ("CU-3002", "Horizon Petroleum Retail", "Retail", 60, 2.60, (.72, .22, .06, 0)),
-            ("CU-3003", "Bright Minds School Catering", "Institutional", 60, 1.80, (.40, .22, .38, 0)),
-            ("CU-3004", "Saffron Bay Hypermarkets", "Retail", 60, 1.70, (.58, .20, .08, .14)),
-            ("CU-3005", "Marina Lights Hotels", "HoReCa", 45, 1.10, (.76, .24, 0, 0)),
-            ("CU-3006", "Palmgrove Retail LLC", "Retail", 60, 0.95, (.80, .20, 0, 0)),
-            ("CU-3007", "Urban Fit Gyms", "Other", 30, 0.55, (.88, .12, 0, 0)),
-            ("CU-3008", "Desert Rose Cafes", "HoReCa", 30, 0.48, (.83, .17, 0, 0)),
-            ("CU-3009", "Seaview Cinema Concessions", "Other", 45, 0.36, (.90, .10, 0, 0)),
-            ("CU-3010", "Other customers (58 accounts)", "Various", 30, 0.86, (.80, .14, .04, .02))],
+            ("CU-3001", "Swift Stop Convenience", "Retail", 45, .30, (.94, .70, .20), 548_000),   # disputed rebate
+            ("CU-3002", "Horizon Petroleum Retail", "Retail", 60, .22, None, 0),
+            ("CU-3003", "Bright Minds School Catering", "HoReCa", 60, .25, (.96, .90, .70), 0),  # pays after term fees
+            ("CU-3004", "Saffron Bay Hypermarkets", "Retail", 60, .14, (.96, .82, .15), 246_000),
+            ("CU-3005", "Marina Lights Hotels", "HoReCa", 45, .22, None, 0),
+            ("CU-3006", "Palmgrove Retail LLC", "Retail", 60, .09, None, 0),
+            ("CU-3007", "Urban Fit Gyms", "Retail", 30, .04, None, 0),
+            ("CU-3008", "Desert Rose Cafes", "HoReCa", 30, .10, None, 0),
+            ("CU-3009", "Seaview Cinema Concessions", "Retail", 45, .03, None, 0)],
+        other_customers=("CU-3099", "Other customers (58 accounts)", 30, 31_200),
         suppliers=[
-            ("SU-4001", "ClearForm PET Packaging", "Packaging", 2.30, (.65, .30, .05, 0)),
-            ("SU-4002", "Sunfield Sugar Refinery", "Sugar", 1.50, (.75, .25, 0, 0)),
-            ("SU-4003", "Citrus Coast Concentrates", "Concentrates", 1.20, (.60, .30, .10, 0)),
-            ("SU-4004", "Polar Gas & CO2 Supplies", "CO2", 0.60, (.90, .10, 0, 0)),
-            ("SU-4005", "Wadi Cartons Industries", "Packaging", 0.50, (.80, .20, 0, 0)),
-            ("SU-4006", "Tea Leaf Trading House", "Tea & coffee", 0.48, (.70, .30, 0, 0)),
-            ("SU-4007", "Coldline Fleet Services", "Logistics", 0.42, (.85, .15, 0, 0)),
-            ("SU-4008", "Gulf Label Printers", "Packaging", 0.33, (.88, .12, 0, 0)),
-            ("SU-4009", "Other suppliers (48 accounts)", "Various", 0.40, (.82, .15, .03, 0))],
+            ("SU-4001", "ClearForm PET Packaging", "Packaging", .22, 60, None),
+            ("SU-4002", "Sunfield Sugar Refinery", "Sugar", .15, 45, None),
+            ("SU-4003", "Citrus Coast Concentrates", "Concentrates", .13, 60, (.95, .75, .30)),  # quality claim open
+            ("SU-4004", "Polar Gas & CO2 Supplies", "CO2", .06, 30, None),
+            ("SU-4005", "Wadi Cartons Industries", "Packaging", .06, 45, None),
+            ("SU-4006", "Tea Leaf Trading House", "Tea & coffee", .05, 45, None),
+            ("SU-4007", "Coldline Fleet Services", "Logistics", .05, 30, None),
+            ("SU-4008", "Gulf Label Printers", "Packaging", .04, 45, None)],
+        other_suppliers=("SU-4099", "Other suppliers (48 accounts)", 30),
+        dep_in_cogs=80_000,  # monthly depreciation of bottling lines and chillers (inside cost of sales)
         near_expiry={
             "MSB-4002": (0.055, 39), "MSB-2004": (0.036, 26), "MSB-2001": (0.024, 18),
             "MSB-5002": (0.020, 64), "MSB-5001": (0.013, 77)},
         long_life={"MSB-1001": 0.10, "MSB-3001": 0.09},
-        emirati={"BV-FIN": 2, "BV-HR": 3, "BV-LOGS": 0, "BV-PLANT": 1, "BV-QA": 1, "BV-SALES": 2},
+        emirati={"BV-FIN": 6, "BV-HR": 6, "BV-LOGS": 6, "BV-PLANT": 8, "BV-QA": 3, "BV-SALES": 11},
     ),
 }
 
@@ -153,24 +164,61 @@ def build(path: Path, version_note: str = ""):
     ic_open_close = r2(ic["open_balance"])
     a = c["accounts"]
 
-    # --- working capital from target days
-    ar_open = r2(c["fy25_revenue"] / DAYS_FY * c["dso"][0])
-    ar_close_total = r2(rev / DAYS_YTD * c["dso"][1])
+    # --- monthly actuals that the ledgers are built from
+    act = raw["REV_COGS_SKU"][raw["REV_COGS_SKU"].VERSION == "ACT"]
+    sales = act[act.SALES_CHANNEL != "Intercompany"].groupby(["SALES_CHANNEL", "PERIOD"]).NET_REVENUE_AED.sum()
+    cogs_m = act.groupby("PERIOD").COGS_AED.sum()
+    ga = raw["GA_EXP_NATURE"][raw["GA_EXP_NATURE"].VERSION == "ACT"]
+    supplier_ga = ga[~ga.GL_DESCRIPTION.str.contains(NOT_SUPPLIER, case=False)].groupby("PERIOD").AMOUNT_AED.sum()
     inv_open = r2(c["fy25_cogs"] / DAYS_FY * c["dio"][0])
     inv_close = r2(cogs / DAYS_YTD * c["dio"][1])
-    ap_open = r2(c["fy25_cogs"] / DAYS_FY * c["dpo"][0])
-    ap_close_total = r2(cogs / DAYS_YTD * c["dpo"][1])
+    build_m = (inv_close - inv_open) / 10
+    purchases = {m: float(cogs_m[m]) - c["dep_in_cogs"] + build_m + float(supplier_ga.get(m, 0)) for m in (8, 9, 10)}
+
+    ar_open = r2(c["fy25_revenue"] / DAYS_FY * c["dso"])
+    ap_open = r2(c["fy25_cogs"] / DAYS_FY * c["dpo"])
     is_seller = ic["side"] == "sales"
     ic_rec_close = ic_open_close if is_seller else 0.0
     ic_pay_close = 0.0 if is_seller else ic_open_close
     misposted = 0.0
     if not is_seller and ic["ytd_amount"] < 450_000:   # v1: IC bill booked to a trade supplier account
         misposted = r2(450_000 - ic["ytd_amount"])
-    ar_close = r2(ar_close_total - ic_rec_close)      # days measured on trade + intercompany receivables
-    ap_close = r2(ap_close_total - ic_pay_close - misposted)
+
+    # --- customer ledger: unpaid share of each month's invoices
+    ar_rows, used = [], {}
+    for cid, name, ch, terms, share, pattern, over90 in c["customers"]:
+        f = pattern or PAID_PATTERN[terms]
+        b = [r2(share * sales[(ch, m)] * f[i]) for i, m in enumerate((10, 9, 8))] + [r2(over90)]
+        used[ch] = used.get(ch, 0) + share
+        ar_rows.append([code, CLOSE, cid, name, ch, terms, r2(sum(b)), *b])
+    oid, oname, oterms, o90 = c["other_customers"]
+    f = PAID_PATTERN[oterms]
+    b = [r2(sum((1 - used.get(ch, 0)) * sales[(ch, m)] for ch in sales.index.levels[0]) * f[i])
+         for i, m in enumerate((10, 9, 8))] + [r2(o90)]
+    ar_rows.append([code, CLOSE, oid, oname, "Various", oterms, r2(sum(b)), *b])
+    ar = pd.DataFrame(ar_rows, columns=["COMPANY_CODE", "AS_AT_DATE", "CUSTOMER_ID", "CUSTOMER_NAME", "CHANNEL",
+                                        "CREDIT_TERMS_DAYS", "BALANCE_AED", "CURRENT_0_30_AED", "DAYS_31_60_AED",
+                                        "DAYS_61_90_AED", "OVER_90_AED"])
+    ar_close = r2(ar.BALANCE_AED.sum())
+    # --- supplier ledger (v1 Mirage Sips: the DDF date-syrup bill sits here as a trade supplier)
+    ap_rows = []
+    rest = 1 - sum(x[3] for x in c["suppliers"])
+    oid, oname, oterms = c["other_suppliers"]
+    for sid, name, cat, share, terms, pattern in c["suppliers"] + [(oid, oname, "Various", rest, oterms, None)]:
+        f = pattern or PAID_PATTERN[terms]
+        b = [r2(share * purchases[m] * f[i]) for i, m in enumerate((10, 9, 8))] + [0.0]
+        ap_rows.append([code, CLOSE, sid, name, cat, terms, r2(sum(b)), *b])
+    if misposted:
+        ap_rows.append([code, CLOSE, "SU-4050", "Dune & Date Foods LLC (trade supplier account)", "Date syrup", 30,
+                        misposted, misposted, 0.0, 0.0, 0.0])
+    ap = pd.DataFrame(ap_rows, columns=["COMPANY_CODE", "AS_AT_DATE", "SUPPLIER_ID", "SUPPLIER_NAME", "CATEGORY",
+                                        "CREDIT_TERMS_DAYS", "BALANCE_AED", "CURRENT_0_30_AED", "DAYS_31_60_AED",
+                                        "DAYS_61_90_AED", "OVER_90_AED"])
+    ap_close = r2(ap.BALANCE_AED.sum() - misposted)
+    dep_cogs = c["dep_in_cogs"] * 10
     ppe_dep_open = r2(c["ppe_cost_open"] - c["ppe"][0])
     ppe_cost_close = r2(c["ppe_cost_open"] + c["capex"])
-    ppe_dep_close = r2(ppe_dep_open + dep)
+    ppe_dep_close = r2(ppe_dep_open + dep + dep_cogs)
     eosb_close = r2(c["eosb_open"] + eosb_accrual - c["eosb_paid"])
     ic_rec_open = c["ic_rec_open"] if is_seller else 0.0
     ic_pay_open = 0.0 if is_seller else 103_500.0
@@ -215,29 +263,12 @@ def build(path: Path, version_note: str = ""):
     cf = pd.DataFrame([
         [code, 2026, 1, 10, "CAPEX", "Purchase of property, plant and equipment", -c["capex"]],
         [code, 2026, 1, 10, "DIVIDEND", "Dividend paid to Falcon Crest Group", -c["dividends"]],
-        [code, 2026, 1, 10, "EOSB_PAID", "End-of-service benefits paid to leavers", -c["eosb_paid"]]],
+        [code, 2026, 1, 10, "EOSB_PAID", "End-of-service benefits paid to leavers", -c["eosb_paid"]],
+        [code, 2026, 1, 10, "DEPRECIATION_COGS", "Depreciation charged within cost of sales (non-cash)", dep_cogs]],
         columns=["COMPANY_CODE", "FISCAL_YEAR", "PERIOD_FROM", "PERIOD_TO", "ITEM", "DESCRIPTION", "AMOUNT_AED"])
     py = pd.DataFrame([[code, 2025, "REVENUE", c["fy25_revenue"]], [code, 2025, "COGS", c["fy25_cogs"]]],
                       columns=["COMPANY_CODE", "FISCAL_YEAR", "LINE", "AMOUNT_AED"])
 
-    # --- customer ledger
-    ar_rows = []
-    for (cid, name, ch, terms, wgt, buckets), bal in zip(c["customers"], split(ar_close, [x[4] for x in c["customers"]])):
-        b = _split_zero(bal, buckets)
-        ar_rows.append([code, CLOSE, cid, name, ch, terms, bal, *b])
-    ar = pd.DataFrame(ar_rows, columns=["COMPANY_CODE", "AS_AT_DATE", "CUSTOMER_ID", "CUSTOMER_NAME", "CHANNEL",
-                                        "CREDIT_TERMS_DAYS", "BALANCE_AED", "CURRENT_0_30_AED", "DAYS_31_60_AED",
-                                        "DAYS_61_90_AED", "OVER_90_AED"])
-    # --- supplier ledger (v1 Mirage Sips: the DDF date-syrup bill sits here as a trade supplier)
-    ap_rows = []
-    for (sid, name, cat, wgt, buckets), bal in zip(c["suppliers"], split(ap_close, [x[3] for x in c["suppliers"]])):
-        ap_rows.append([code, CLOSE, sid, name, cat, bal, *_split_zero(bal, buckets)])
-    if misposted:
-        ap_rows.append([code, CLOSE, "SU-4099", "Dune & Date Foods LLC (trade supplier account)", "Date syrup",
-                        misposted, misposted, 0.0, 0.0, 0.0])
-    ap = pd.DataFrame(ap_rows, columns=["COMPANY_CODE", "AS_AT_DATE", "SUPPLIER_ID", "SUPPLIER_NAME", "CATEGORY",
-                                        "BALANCE_AED", "CURRENT_0_30_AED", "DAYS_31_60_AED", "DAYS_61_90_AED",
-                                        "OVER_90_AED"])
     # --- inventory batches with expiry
     skus = {s["sku_code"]: s for s in res["revenue_by_sku"] if s["status"].startswith(("active", "new", "discontinued"))
             and s["category"] != "Intercompany"}
@@ -299,7 +330,8 @@ def build(path: Path, version_note: str = ""):
     return dict(code=code, file=path.name, op=op, cash=(c["cash_open"], cash_close), ar=(ar_open, ar_close),
                 ic=(ic_rec_open or ic_pay_open, ic_open_close), inv=(inv_open, inv_close), ap=(ap_open, ap_close + misposted),
                 ppe=(c["ppe"][0], ppe_cost_close - ppe_dep_close), eosb=(c["eosb_open"], eosb_close),
-                re=(re_open, re_close), misposted=misposted, eosb_accrual=eosb_accrual, dep=dep)
+                re=(re_open, re_close), misposted=misposted, eosb_accrual=eosb_accrual, dep=dep + dep_cogs,
+                purchases={m: round(v) for m, v in purchases.items()})
 
 
 def _split_zero(total, buckets):
