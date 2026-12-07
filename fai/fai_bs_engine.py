@@ -252,8 +252,13 @@ def _ledger_top(df, id_col, name_col, extra):
                     "share_of_total_pct": round(x.BALANCE_AED / total * 100, 1),
                     "ageing": {lab: r2(x[b]) for lab, b in zip(("0_30", "31_60", "61_90", "over_90"), bc.BUCKETS)}})
     ageing = {lab: r2(df[b].sum()) for lab, b in zip(("0_30", "31_60", "61_90", "over_90"), bc.BUCKETS)}
+    ledger = [{"id": x[id_col], "name": x[name_col], "credit_terms_days": int(x.CREDIT_TERMS_DAYS),
+               "balance": r2(x.BALANCE_AED),
+               "ageing": {lab: r2(x[b]) for lab, b in zip(("0_30", "31_60", "61_90", "over_90"), bc.BUCKETS)}}
+              for _, x in df.iterrows()]
     return {"total": r2(total), "accounts": len(df), "ageing_total": ageing,
-            "top5_share_pct": round(sum(r["balance"] for r in out) / total * 100, 1), "top": out}
+            "top5_share_pct": round(sum(r["balance"] for r in out) / total * 100, 1), "top": out,
+            "ledger": ledger}
 
 
 def near_expiry(d: dict, period_to: int, close: date, days_ytd: int) -> dict:
@@ -338,3 +343,174 @@ def analyse(d: dict, period_to: int, fiscal_year: int) -> dict:
         "headcount": headcount(d),
         "decision_candidates": decision_candidates(d["AR_AGEING"], exp),
     }
+
+
+# ----------------------------------------------------------------- group (FAI Grp. Agent)
+BUCKET_KEYS = ("0_30", "31_60", "61_90", "over_90")
+
+
+def _merge_ledgers(packs, side, short):
+    """Combine the subsidiaries' ledgers by counterparty name (e.g. Saffron Bay buys from both)."""
+    merged = {}
+    for p in packs:
+        code = p["header"]["company_code"]
+        for x in p["balance_sheet"][side]["ledger"]:
+            if x["name"].startswith("Other ") or x["name"].startswith(tuple(short.values())):
+                key = f"{x['name']} [{short[code]}]"      # 'other' buckets and IC-related lines stay per entity
+            else:
+                key = x["name"]
+            m = merged.setdefault(key, {"name": key, "entities": [], "terms": set(), "balance": 0.0,
+                                        "ageing": {k: 0.0 for k in BUCKET_KEYS}})
+            m["entities"].append(short[code])
+            m["terms"].add(x["credit_terms_days"])
+            m["balance"] += x["balance"]
+            for k in BUCKET_KEYS:
+                m["ageing"][k] += x["ageing"][k]
+    rows = list(merged.values())
+    total = sum(r["balance"] for r in rows)
+    named = sorted([r for r in rows if not r["name"].startswith("Other ")], key=lambda r: -r["balance"])[:TOP_N]
+    top = [{"id": r["name"], "name": r["name"], "entities": ", ".join(r["entities"]),
+            "credit_terms_days": "/".join(str(t) for t in sorted(r["terms"])), "balance": r2(r["balance"]),
+            "share_of_total_pct": round(r["balance"] / total * 100, 1),
+            "ageing": {k: r2(v) for k, v in r["ageing"].items()}} for r in named]
+    ageing = {k: r2(sum(r["ageing"][k] for r in rows)) for k in BUCKET_KEYS}
+    return {"total": r2(total), "accounts": len(rows), "ageing_total": ageing,
+            "top5_share_pct": round(sum(t["balance"] for t in top) / total * 100, 1), "top": top}
+
+
+def consolidate(packages: list[dict], group_pnl: dict, short: dict) -> dict | None:
+    """Group balance sheet = sum of the subsidiaries with intercompany balances eliminated.
+    The parent company (1000) is not modelled, so equity is the subsidiaries' combined equity and dividends
+    paid to the parent leave the group."""
+    packs = [p for p in packages if p.get("balance_sheet")]
+    if len(packs) != len(packages) or not packs:
+        return None
+    sts = [p["balance_sheet"]["statement"] for p in packs]
+    lines = {}
+    for st in sts:
+        for l in st["lines"]:
+            g = lines.setdefault(l["line"], {"section": l["section"], "line": l["line"], "open": 0.0, "close": 0.0})
+            g["open"] += l["open"]
+            g["close"] += l["close"]
+    elim = {}
+    for col in ("open", "close"):
+        rec = lines.get("Intercompany receivables", {}).get(col, 0.0)
+        pay = lines.get("Intercompany payables", {}).get(col, 0.0)
+        elim[col] = {"receivable": r2(rec), "payable": r2(pay), "difference": r2(rec - pay)}
+    for name in ("Intercompany receivables", "Intercompany payables"):
+        lines.pop(name, None)
+    if any(abs(elim[c]["difference"]) > TOL for c in elim):       # only possible with an override: shown openly
+        lines["Intercompany difference (unreconciled)"] = {
+            "section": "Assets", "line": "Intercompany difference (unreconciled)",
+            "open": elim["open"]["difference"], "close": elim["close"]["difference"]}
+    order = {k: i for i, k in enumerate(LINE_ORDER + ["Intercompany difference (unreconciled)"])}
+    out_lines = [{**l, "open": r2(l["open"]), "close": r2(l["close"]), "movement": r2(l["close"] - l["open"])}
+                 for l in sorted(lines.values(), key=lambda l: order.get(l["line"], 99))]
+    tot = {sec.lower(): {k: r2(sum(l[k] for l in out_lines if l["section"] == sec)) for k in ("open", "close", "movement")}
+           for sec in ("Assets", "Liabilities", "Equity")}
+    nwc = {k: r2(sum(WORKING_CAPITAL.get(l["line"], 0) * l[k] for l in out_lines)) for k in ("open", "close", "movement")}
+    statement_ = {"as_at": sts[0]["as_at"], "lines": out_lines, "totals": tot, "net_working_capital": nwc}
+
+    # cash flow: add up; intercompany movements cancel out
+    cfs = [p["balance_sheet"]["cash_flow"] for p in packs]
+    op_items = {}
+    for cf in cfs:
+        for x in cf["operating"]:
+            if "intercompany" in x["item"]:
+                continue
+            op_items[x["item"]] = op_items.get(x["item"], 0.0) + x["amount"]
+    ic_net = sum(x["amount"] for cf in cfs for x in cf["operating"] if "intercompany" in x["item"])
+    if abs(ic_net) > TOL:
+        op_items["Intercompany settlement difference"] = ic_net
+    cfo = sum(op_items.values())
+    capex = sum(cf["investing"][0]["amount"] for cf in cfs)
+    div = sum(cf["financing"][0]["amount"] for cf in cfs)
+    cash = next(l for l in out_lines if l["line"] == "Cash and bank")
+    op_profit = op_items.get("Operating profit", 0.0)
+    cash_flow_ = {"operating": [{"item": k, "amount": r2(v)} for k, v in op_items.items()],
+                  "cash_from_operations": r2(cfo),
+                  "cash_conversion_pct": round(cfo / op_profit * 100, 1) if op_profit else None,
+                  "investing": [{"item": "Purchase of property, plant and equipment", "amount": r2(capex)}],
+                  "financing": [{"item": "Dividends paid to Falcon Crest Group (parent)", "amount": r2(div)}],
+                  "free_cash_flow": r2(cfo + capex), "net_movement": r2(cfo + capex + div),
+                  "opening_cash": cash["open"], "closing_cash": cash["close"], "cash_movement": cash["movement"],
+                  "difference": r2(cfo + capex + div - cash["movement"])}
+
+    # days on the eliminated group figures (trade balances only; group revenue and cost of sales after IC elimination)
+    wcs = [p["balance_sheet"]["working_capital_days"] for p in packs]
+    days_ytd = wcs[0]["close"]["days_in_period"]
+    rev, cogs = group_pnl["revenue"]["actual"], abs(group_pnl["cogs"]["actual"])
+    rev_o, cogs_o = sum(w["open"]["revenue"] for w in wcs), sum(w["open"]["cogs"] for w in wcs)
+    L = {l["line"]: l for l in out_lines}
+
+    def days(col, rv, cg, n):
+        dso = L["Trade receivables"][col] / rv * n
+        dio = L["Inventory"][col] / cg * n
+        dpo = L["Trade payables"][col] / cg * n
+        return {"dso": round(dso), "dio": round(dio), "dpo": round(dpo), "ccc": round(dso + dio - dpo),
+                "days_in_period": n, "revenue": r2(rv), "cogs": r2(cg)}
+    o, c = days("open", rev_o, cogs_o, 365), days("close", rev, cogs, days_ytd)
+    wc_ = {"basis": f"Group, after intercompany elimination: trade balances / YTD revenue or cost of sales x "
+                    f"{days_ytd} days; opening on FY2025 x 365", "open": o, "close": c,
+           "change": {k: c[k] - o[k] for k in ("dso", "dio", "dpo", "ccc")}}
+
+    ar = _merge_ledgers(packs, "receivables", short)
+    ap = _merge_ledgers(packs, "payables", short)
+    exps = [p["balance_sheet"]["near_expiry"] for p in packs]
+    top_exp = sorted([{**x, "description": f"{x['description']} [{short[p['header']['company_code']]}]"}
+                      for p in packs for x in p["balance_sheet"]["near_expiry"]["top"]], key=lambda x: -x["value"])
+    inv_close = L["Inventory"]["close"]
+    exp_ = {"window_days": NEAR_EXPIRY_DAYS, "total": r2(sum(e["total"] for e in exps)),
+            "at_risk_total": r2(sum(e["at_risk_total"] for e in exps)), "batches": sum(e["batches"] for e in exps),
+            "share_of_inventory_pct": round(sum(e["total"] for e in exps) / inv_close * 100, 1),
+            "method": exps[0]["method"], "top": top_exp[:TOP_N]}
+    hcs = [(p["header"], p["balance_sheet"]["headcount"]) for p in packs]
+    em, tot_hc = sum(h["emirati"] for _, h in hcs), sum(h["total"] for _, h in hcs)
+    hc_ = {"emirati": em, "expatriate": tot_hc - em, "total": tot_hc, "emirati_pct": round(em / tot_hc * 100, 1),
+           "by_department": [{"cost_center": str(hd["company_code"]), "department": short[hd["company_code"]],
+                              "emirati": h["emirati"], "expatriate": h["expatriate"], "total": h["total"]}
+                             for hd, h in hcs]}
+
+    from fai_format import aed
+    dec = []
+    late = [x for x in ar["top"] if x["ageing"]["over_90"] >= OVERDUE_DECISION_AED]
+    if late:
+        dec.append({"id": "G-AR90", "source": "Receivables over 90 days",
+                    "item": ", ".join(f"{x['name']} {aed(x['ageing']['over_90'])} ({x['entities']})" for x in late),
+                    "impact": f"{aed(sum(x['ageing']['over_90'] for x in late))} cash overdue more than 90 days",
+                    "in_forecast": "n/a (balance sheet)", "owner": "Group CFO / Commercial"})
+    if exp_["at_risk_total"] >= AT_RISK_DECISION_AED:
+        dec.append({"id": "G-EXP", "source": "Stock near expiry",
+                    "item": ", ".join(x["description"] for x in top_exp if x["at_risk"] >= MIN_RISK_LISTED),
+                    "impact": f"{aed(exp_['at_risk_total'])} stock likely to expire unsold",
+                    "in_forecast": "No (no write-off assumed)", "owner": "Supply chain"})
+    checks = [
+        {"id": "BS-G1", "check": "Group balance sheet balances at both dates",
+         "status": "PASS" if all(abs(tot["assets"][k] - tot["liabilities"][k] - tot["equity"][k]) <= TOL * 2
+                                 for k in ("open", "close")) else "FAIL",
+         "detail": f"Assets AED {tot['assets']['close']:,.0f} = liabilities and equity "
+                   f"AED {tot['liabilities']['close'] + tot['equity']['close']:,.0f}"},
+        {"id": "BS-G2", "check": "Intercompany balances eliminate in full",
+         "status": "PASS" if all(abs(elim[k]["difference"]) <= TOL for k in elim) else "FAIL",
+         "detail": f"Receivable AED {elim['close']['receivable']:,.0f} vs payable AED {elim['close']['payable']:,.0f} "
+                   f"at close; AED {elim['open']['receivable']:,.0f} vs AED {elim['open']['payable']:,.0f} at open"},
+        {"id": "BS-G3", "check": "Group profit for the period equals group operating profit",
+         "status": "PASS" if abs(L["Profit for the period"]["close"] - group_pnl["operating_result"]["actual"]) <= TOL * 2
+         else "FAIL",
+         "detail": f"Balance sheet AED {L['Profit for the period']['close']:,.0f} vs P&L "
+                   f"AED {group_pnl['operating_result']['actual']:,.0f}"},
+        {"id": "BS-G4", "check": "Group cash flow explains the movement in cash",
+         "status": "PASS" if abs(cash_flow_["difference"]) <= TOL * 2 else "FAIL",
+         "detail": f"Cash flow AED {cash_flow_['net_movement']:,.0f} vs movement AED {cash['movement']:,.0f}"},
+    ]
+    return {"basis": "Group = Dune & Date Foods + Mirage Sips with intercompany balances eliminated. The parent "
+                     "(1000) is not modelled: equity is the subsidiaries' combined equity.",
+            "days_in_period": days_ytd, "statement": statement_,
+            "dashboard": {"cash": {k: cash[k] for k in ("open", "close", "movement")},
+                          **{key: {k: L[ln][k] for k in ("open", "close", "movement")}
+                             for key, ln in (("trade_receivables", "Trade receivables"),
+                                             ("trade_payables", "Trade payables"), ("inventory", "Inventory"))},
+                          "net_working_capital": nwc},
+            "cash_flow": cash_flow_, "working_capital_days": wc_, "receivables": ar, "payables": ap,
+            "near_expiry": exp_, "headcount": hc_, "decision_candidates": dec, "ic_elimination": elim,
+            "checks": checks}

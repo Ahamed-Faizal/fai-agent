@@ -221,7 +221,7 @@ def build(path: Path, version_note: str = ""):
     ppe_dep_close = r2(ppe_dep_open + dep + dep_cogs)
     eosb_close = r2(c["eosb_open"] + eosb_accrual - c["eosb_paid"])
     ic_rec_open = c["ic_rec_open"] if is_seller else 0.0
-    ic_pay_open = 0.0 if is_seller else 103_500.0
+    ic_pay_open = 0.0 if is_seller else CFG[1100]["ic_rec_open"]   # must equal the seller's opening receivable (group check)
 
     # --- opening balance sheet: retained earnings balance it
     assets_open = c["cash_open"] + ar_open + ic_rec_open + inv_open + c["prepay"][0] + c["ppe_cost_open"] - ppe_dep_open

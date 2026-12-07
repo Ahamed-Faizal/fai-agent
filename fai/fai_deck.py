@@ -175,8 +175,8 @@ class Deck:
         self.n += 1
         self.text(s, Inches(0.5), Inches(0.28), Inches(10.5), Inches(0.32), kicker.upper(), size=11, bold=True,
                   color=TEAL, name="Kicker")
-        self.text(s, Inches(0.5), Inches(0.58), Inches(11.4), Inches(0.7), title, size=26, bold=True, color=NAVY,
-                  name="Title")
+        self.text(s, Inches(0.5), Inches(0.58), Inches(11.4), Inches(0.7), title,
+                  size=26 if len(title) <= 66 else 22, bold=True, color=NAVY, name="Title")
         self.text(s, Inches(11.3), Inches(0.28), Inches(1.55), Inches(0.35), [[("FAI", {"bold": True, "color": NAVY,
                   "size": 14}), (" · Finance AI", {"color": GREY, "size": 10})]], align=PP_ALIGN.RIGHT, name="Brand")
         self.text(s, Inches(0.5), Inches(7.05), Inches(10), Inches(0.3),
@@ -405,6 +405,173 @@ def cover(d: Deck, entity, subtitle, period, status, prepared):
     return s
 
 
+# ------------------------------------------------------------------ balance sheet (actuals)
+def bs_view(pkg: dict, com: dict | None):
+    if not pkg.get("balance_sheet"):
+        return None
+    import fai_bs_view
+    return fai_bs_view.view(pkg["balance_sheet"], com)
+
+
+def tone(good):
+    return GREY if good is None else (GREEN if good else RED)
+
+
+def mini_tile(d: "Deck", s, x, y, w, h, t, name):
+    d.box(s, x, y, w, h, fill=LIGHT, name=name)
+    d.text(s, x + Inches(0.12), y + Inches(0.06), w - Inches(0.2), Inches(0.26), t["lab"].upper(), size=9.5, bold=True,
+           color=GREY)
+    d.text(s, x + Inches(0.12), y + Inches(0.28), w - Inches(0.2), Inches(0.4), t["val"], size=18, bold=True,
+           color=NAVY)
+    d.text(s, x + Inches(0.12), y + Inches(0.66), w - Inches(0.2), Inches(0.3), t["delta"], size=11, bold=True,
+           color=tone(t["good"]))
+
+
+def panel_title(d, s, x, y, w, txt):
+    d.text(s, x, y, w, Inches(0.32), txt, size=12, bold=True, color=TEAL)
+
+
+def bs_slides(d: "Deck", v: dict, short: str):
+    raw = v["raw"]
+    cf, wc = raw["cash_flow"], raw["working_capital_days"]
+    o, c = wc["open"], wc["close"]
+
+    # ---- A. financial position dashboard
+    s = d.slide(f"Financial position | {short}", v["head"]["position"],
+                notes="Balance sheet actuals (no budget). Tiles compare the period end with 31 December. "
+                      + v["notes"]["days_basis"])
+    tw = Inches(2.3)
+    for i, t in enumerate(v["tiles"]):
+        x = Inches(0.5) + i * (tw + Inches(0.2075))
+        d.box(s, x, Inches(1.45), tw, Inches(1.6), fill=LIGHT, name=f"Tile {t['lab']}")
+        d.text(s, x + Inches(0.15), Inches(1.55), tw - Inches(0.3), Inches(0.3), t["lab"].upper(), size=10, bold=True,
+               color=GREY)
+        d.text(s, x + Inches(0.15), Inches(1.85), tw - Inches(0.3), Inches(0.5), t["val"], size=22, bold=True,
+               color=NAVY)
+        d.text(s, x + Inches(0.15), Inches(2.35), tw - Inches(0.3), Inches(0.3), t["delta"], size=12, bold=True,
+               color=tone(t["good"]))
+        d.text(s, x + Inches(0.15), Inches(2.65), tw - Inches(0.3), Inches(0.35), t["sub"], size=10, color=GREY)
+    # working-capital days chart
+    panel_title(d, s, Inches(0.5), Inches(3.3), Inches(4.0), "WORKING CAPITAL DAYS")
+    d.bars(s, Inches(0.5), Inches(3.6), Inches(4.0), Inches(3.0), ["DSO", "DIO", "DPO", "Cash cycle"],
+           [(v["open_lbl"], [o["dso"], o["dio"], o["dpo"], o["ccc"]]),
+            (v["close_lbl"], [c["dso"], c["dio"], c["dpo"], c["ccc"]])], [BUD, NAVY], fmt="0", name="Days chart",
+           gap=70, size=11)
+    d.text(s, Inches(0.5), Inches(6.62), Inches(4.0), Inches(0.35),
+           "YTD basis; after intercompany elimination" if raw.get("ic_elimination") else
+           "YTD basis; includes intercompany balances", size=10, color=GREY)
+    # ageing chart
+    panel_title(d, s, Inches(4.75), Inches(3.3), Inches(4.0), "AGEING BY INVOICE DATE, AED M")
+    ar_t, ap_t = raw["receivables"]["ageing_total"], raw["payables"]["ageing_total"]
+    keys = ["0_30", "31_60", "61_90", "over_90"]
+    d.bars(s, Inches(4.75), Inches(3.6), Inches(4.0), Inches(3.0), ["0–30", "31–60", "61–90", "Over 90"],
+           [("Receivables", [ar_t[k_] / 1e6 for k_ in keys]), ("Payables", [ap_t[k_] / 1e6 for k_ in keys])],
+           [NAVY, TEAL], fmt="0.00", name="Ageing chart", gap=60, size=11)
+    d.text(s, Inches(4.75), Inches(6.62), Inches(4.0), Inches(0.35), v["notes"]["receivables"], size=10, color=GREY)
+    # cash bridge
+    panel_title(d, s, Inches(9.0), Inches(3.3), Inches(3.83), "CASH BRIDGE YTD, AED M")
+    op_items = {x["item"]: x["amount"] for x in cf["operating"]}
+    profit_nc = op_items.get("Operating profit", 0) + op_items.get("Depreciation", 0) + \
+        op_items.get("End-of-service charge less payments", 0)
+    wc_mv = cf["cash_from_operations"] - profit_nc
+    d.waterfall(s, Inches(9.0), Inches(3.6), Inches(3.83), Inches(3.0), ("Opening", cf["opening_cash"]),
+                [("Profit +\nnon-cash", profit_nc), ("Working\ncapital", wc_mv),
+                 ("Capex", cf["investing"][0]["amount"]), ("Dividend", cf["financing"][0]["amount"])],
+                ("Closing", cf["closing_cash"]), name="Cash bridge")
+    d.text(s, Inches(9.0), Inches(6.62), Inches(3.83), Inches(0.35),
+           f"Cash from operations {cf['cash_conversion_pct']:.0f}% of operating profit", size=10, color=GREY)
+
+    # ---- B. balance sheet and cash flow
+    s = d.slide(f"Balance sheet & cash flow | {short}", v["head"]["cash"],
+                notes="Indirect method: operating profit adjusted for non-cash items and working-capital movements. "
+                      "Every line reconciles to the balance sheet (check BS-12).")
+    panel_title(d, s, Inches(0.5), Inches(1.45), Inches(6), "BALANCE SHEET, AED M")
+    rows = [["", v["open_lbl"], v["close_lbl"], "Movement"]]
+    bold, cc = [], {}
+    for r in v["bs_rows"]:
+        if r["kind"] == "sec":
+            continue
+        rows.append([r["label"], r["open"], r["close"], r["mv"]])
+        if r["kind"] in ("tot",):
+            bold.append(len(rows) - 1)
+        if r["kind"] == "memo":
+            for ci in range(4):
+                cc[(len(rows) - 1, ci)] = GREY
+    d.table(s, Inches(0.5), Inches(1.8), Inches(6.1), rows, [2.6, 1.15, 1.15, 1.1], size=11, bold_rows=tuple(bold),
+            color_cells=cc, row_h=0.295, name="Balance sheet table")
+    panel_title(d, s, Inches(6.95), Inches(1.45), Inches(6), "CASH FLOW YTD, AED M")
+    rows = [["", f"YTD {v['close_lbl'][-8:]}"]]
+    bold = []
+    for r in v["cf_rows"]:
+        rows.append([r["label"], r["amt"]])
+        if r["kind"] == "tot":
+            bold.append(len(rows) - 1)
+    d.table(s, Inches(6.95), Inches(1.8), Inches(5.88), rows, [4.3, 1.4], size=11, bold_rows=tuple(bold),
+            row_h=0.275, name="Cash flow table")
+
+    # ---- C. receivables and payables
+    s = d.slide(f"Receivables & payables | {short}", v["head"]["ledgers"],
+                notes="Ageing by invoice date. Customer credit terms shown so overdue amounts can be judged. "
+                      "The 'all other' line groups smaller ledger accounts.")
+    y = Inches(1.45)
+    for title, lrows, note in (("TOP 5 CUSTOMERS – AGEING, AED K", v["ar_rows"], v["notes"]["receivables"]),
+                               ("TOP 5 SUPPLIERS – AGEING, AED K", v["ap_rows"], v["notes"]["payables"])):
+        panel_title(d, s, Inches(0.5), y, Inches(8.5), title)
+        rows = [["", "Terms", "0–30", "31–60", "61–90", "Over 90", "Total", "Share"]]
+        cc = {}
+        for r in lrows:
+            rows.append([r["name"], str(r["terms"]), r["b0"], r["b1"], r["b2"], r["b3"], r["tot"], r["share"]])
+            i = len(rows) - 1
+            if r["kind"] == "memo":
+                for ci in range(8):
+                    cc[(i, ci)] = GREY
+            elif r["kind"] == "" and r["b3"] not in ("–", "0"):
+                cc[(i, 5)] = RED
+        d.table(s, Inches(0.5), y + Inches(0.33), Inches(8.6), rows, [3.3, 0.7, 0.9, 0.9, 0.9, 0.9, 0.95, 0.75],
+                size=11, bold_rows=(len(rows) - 1,), color_cells=cc, row_h=0.27, name=title.title())
+        y += Inches(0.33 + 0.27 * len(rows) + 0.2)
+    d.box(s, Inches(9.4), Inches(1.45), Inches(3.43), Inches(5.4), fill=LIGHT, name="Notes panel")
+    d.text(s, Inches(9.6), Inches(1.55), Inches(3.1), Inches(0.35), "WHAT THE LEDGERS SHOW", size=12, bold=True,
+           color=TEAL)
+    pts = [v["notes"]["receivables"], v["notes"]["payables"],
+           f"Receivable days {c['dso']} vs {o['dso']} at {v['open_lbl']}; payable days {c['dpo']} vs {o['dpo']}.",
+           f"Top 5 customers {raw['receivables']['top5_share_pct']:.0f}% and top 5 suppliers "
+           f"{raw['payables']['top5_share_pct']:.0f}% of balances."]
+    d.bullets(s, Inches(9.6), Inches(1.95), Inches(3.1), Inches(4.8), pts, size=13, space=8, name="Ledger notes")
+
+    # ---- D. stock near expiry and headcount
+    s = d.slide(f"Stock near expiry & people | {short}", v["head"]["stock_people"],
+                notes=v["notes"]["expiry_method"])
+    panel_title(d, s, Inches(0.5), Inches(1.4), Inches(7.6), "STOCK WITHIN 90 DAYS OF EXPIRY, AED K")
+    rows = [["Product", "Expiry", "Days left", "Value", "Days of sales", "At risk"]]
+    cc = {}
+    for r in v["exp_rows"]:
+        rows.append([r["name"], r["expiry"], str(r["days_left"]), r["value"], str(r["days_sales"]), r["risk"]])
+        if r["flag"]:
+            cc[(len(rows) - 1, 5)] = RED
+    ex = raw["near_expiry"]
+    rows.append([f"Total ({ex['batches']} batches)", "", "", f"{ex['total'] / 1e3:,.0f}", "",
+                 f"{ex['at_risk_total'] / 1e3:,.0f}"])
+    long_names = max(len(r[0]) for r in rows) > 28
+    d.table(s, Inches(0.5), Inches(1.75), Inches(7.6), rows,
+            [3.7, 1.25, 0.8, 0.75, 1.0, 0.75] if long_names else [2.6, 1.3, 0.9, 0.9, 1.1, 0.9],
+            size=11 if long_names else 12, bold_rows=(len(rows) - 1,), color_cells=cc, row_h=0.36,
+            name="Near-expiry table")
+    d.box(s, Inches(0.5), Inches(1.95 + 0.36 * len(rows)), Inches(7.6), Inches(0.85), fill=LIGHT, name="Method box")
+    d.text(s, Inches(0.65), Inches(2.02 + 0.36 * len(rows)), Inches(7.3), Inches(0.75), [
+        [("How 'at risk' is calculated: ", {"bold": True}), (v["notes"]["expiry_method"], {})]], size=12, color=INK)
+    panel_title(d, s, Inches(8.45), Inches(1.4), Inches(4.4), f"HEADCOUNT BY NATIONALITY, {v['close_lbl'].upper()}")
+    rows = [["Department", "Emirati", "Expat", "Total", "Emirati %"]]
+    for r in v["hc_rows"]:
+        rows.append([r["dept"], str(r["em"]), str(r["ex"]), str(r["tot"]), r["pct"]])
+    d.table(s, Inches(8.45), Inches(1.75), Inches(4.38), rows, [2.1, 0.8, 0.7, 0.7, 0.95], size=11,
+            bold_rows=(len(rows) - 1,), row_h=0.34, name="Headcount table")
+    hc = raw["headcount"]
+    d.bars(s, Inches(8.45), Inches(1.95 + 0.34 * len(rows)), Inches(4.38), Inches(1.7), ["Emirati", "Expatriate"],
+           [("Headcount", [hc["emirati"], hc["expatriate"]])], [TEAL], horizontal=True, fmt="0", legend=False,
+           name="Headcount chart", gap=40, size=11)
+
+
 def actions_slide(d: Deck, kicker, title, decisions):
     s = d.slide(kicker, title, notes="How these are chosen: FAI selects decisions by fixed rules (management levers "
                 "from the sensitivity, headcount above budget, new SKUs or accounts without budget, discontinued "
@@ -463,26 +630,42 @@ def sub_deck(pkg: dict, com: dict, out: Path):
         tiles.append(("Full-year outlook", f"AED {m(o['latest_estimate'])}m", f"FY budget AED {m(o['fy_budget'])}m",
                       f"{sm(o['le_vs_budget'])} ({sp_(o['le_vs_budget'] / abs(o['fy_budget']))})", o["le_vs_budget"]))
     tw = Inches(2.9)
+    bsv = bs_view(pkg, com)
+    ty = Inches(1.45 if bsv else 1.55)
     for i, (lab, val, sub, vt, vv) in enumerate(tiles):
-        d.kpi(s, Inches(0.5) + i * (tw + Inches(0.243)), Inches(1.55), tw, Inches(1.95), lab, val, sub, vt, vv,
+        d.kpi(s, Inches(0.5) + i * (tw + Inches(0.243)), ty, tw, Inches(1.85 if bsv else 1.95), lab, val, sub, vt, vv,
               name=f"KPI {lab}")
-    d.text(s, Inches(0.5), Inches(3.75), Inches(6), Inches(0.35), "KEY MESSAGES", size=12, bold=True, color=TEAL)
-    d.bullets(s, Inches(0.5), Inches(4.1), Inches(7.4), Inches(2.5), es["key_messages"], size=15, space=8,
-              name="Key messages")
-    d.text(s, Inches(0.5), Inches(6.62), Inches(7.6), Inches(0.35), [[("Materiality: ", {"bold": True}),
-           ("variances above 5% and above AED 50k are commented on; status lights compare YTD actual with budget.", {})]],
-           size=11, color=GREY, name="Materiality note")
+    top = Inches(3.75)
+    if bsv:   # financial position strip (balance sheet actuals at the period end)
+        mw = Inches(2.3)
+        for i, t in enumerate(bsv["tiles"]):
+            mini_tile(d, s, Inches(0.5) + i * (mw + Inches(0.2075)), Inches(3.45), mw, Inches(1.0), t,
+                      name=f"Position {t['lab']}")
+        top = Inches(4.62)
+    d.text(s, Inches(0.5), top, Inches(6), Inches(0.35), "KEY MESSAGES", size=12, bold=True, color=TEAL)
+    d.bullets(s, Inches(0.5), top + Inches(0.35), Inches(7.6), Inches(6.95 if bsv else 6.6) - top - Inches(0.35),
+              es["key_messages"], size=12 if bsv else 15, space=3 if bsv else 8, name="Key messages")
+    materiality = ("Materiality: variances above 5% and above AED 50k are commented on; status lights compare YTD "
+                   "actual with budget.")
+    if bsv:   # no room for the note: it goes to the speaker notes
+        s.notes_slide.notes_text_frame.text += (f" {materiality} Position tiles are balance sheet actuals at "
+                                                f"{bsv['close_lbl']}, compared with {bsv['open_lbl']}.")
+    else:
+        d.text(s, Inches(0.5), Inches(6.62), Inches(7.6), Inches(0.35), [[("Materiality: ", {"bold": True}),
+               (materiality.split(": ", 1)[1], {})]], size=11, color=GREY, name="Materiality note")
     # status panel
-    d.box(s, Inches(8.3), Inches(3.75), Inches(4.53), Inches(3.1), fill=LIGHT, name="Status panel")
-    d.text(s, Inches(8.5), Inches(3.85), Inches(4.2), Inches(0.35), "STATUS VS BUDGET (YTD)", size=12, bold=True,
+    ph = Inches(6.88) - top
+    d.box(s, Inches(8.3), top, Inches(4.53), ph, fill=LIGHT, name="Status panel")
+    d.text(s, Inches(8.5), top + Inches(0.08), Inches(4.2), Inches(0.35), "STATUS VS BUDGET (YTD)", size=12, bold=True,
            color=TEAL)
+    step = 0.36 if bsv else 0.48
     for i, key in enumerate(["revenue", "gross_profit", "ga_expenses", "payroll", "operating_result"]):
         v = p[key]
         pct = v["variance_pct"] or 0
         fav = v["direction"] == "favourable"
         status = ("On track", GREEN) if fav or abs(pct) <= 0.02 else (("Watch", AMBER) if abs(pct) <= 0.05 else
                                                                       ("Off track", RED))
-        yy = Inches(4.3 + i * 0.48)
+        yy = top + Inches(0.5 + i * step)
         dot = s.shapes.add_shape(MSO_SHAPE.OVAL, Inches(8.55), yy + Inches(0.08), Inches(0.2), Inches(0.2))
         dot.fill.solid(); dot.fill.fore_color.rgb = status[1]; dot.line.fill.background()
         d.text(s, Inches(8.85), yy, Inches(2.0), Inches(0.36), LABELS[key], size=13, color=INK)
@@ -658,6 +841,10 @@ def sub_deck(pkg: dict, com: dict, out: Path):
               [secs["payroll"]["overview"]] + [t["text"] for t in secs["payroll"]["drivers"]][:2], size=13, space=4,
               name="Payroll drivers")
 
+    # 9a-9d balance sheet, cash flow, working capital (actuals only)
+    if bsv:
+        bs_slides(d, bsv, short)
+
     # 10 controls
     s = d.slide(f"Controls & data quality | {short}", "Every number checked before it reached this deck",
                 notes="FAI differentiator: deterministic checks, AI commentary verified against data, human approval.")
@@ -741,24 +928,38 @@ def group_deck(cons: dict, com: dict, rev1: dict, out: Path):
              ("Gross profit", G["gross_profit"], f"Margin {gm['actual']:.1f}% vs {gm['budget']:.1f}%"),
              ("Operating profit", G["operating_result"], f"Budget AED {m(G['operating_result']['budget'])}m")]
     tw = Inches(2.9)
+    bsv = bs_view(cons, com)
+    ty, th = Inches(1.45 if bsv else 1.55), Inches(1.85 if bsv else 1.95)
     for i, (lab, v, sub) in enumerate(tiles):
-        d.kpi(s, Inches(0.5) + i * (tw + Inches(0.243)), Inches(1.55), tw, Inches(1.95), lab, f"AED {m(v['actual'])}m",
+        d.kpi(s, Inches(0.5) + i * (tw + Inches(0.243)), ty, tw, th, lab, f"AED {m(v['actual'])}m",
               sub, f"{sm(v['variance'])} ({sp_(v['variance_pct'])})", v["variance"], name=f"KPI {lab}")
     if o:
         ol = o["group"]["operating_result"]
-        d.kpi(s, Inches(0.5) + 3 * (tw + Inches(0.243)), Inches(1.55), tw, Inches(1.95), "Full-year outlook",
+        d.kpi(s, Inches(0.5) + 3 * (tw + Inches(0.243)), ty, tw, th, "Full-year outlook",
               f"AED {m(ol['latest_estimate'])}m", f"FY budget AED {m(ol['fy_budget'])}m",
               f"{sm(ol['le_vs_budget'])} ({sp_(ol['le_vs_budget_pct'])})", ol["le_vs_budget"], name="KPI outlook")
-    d.text(s, Inches(0.5), Inches(3.75), Inches(6), Inches(0.35), "KEY MESSAGES", size=12, bold=True, color=TEAL)
-    d.bullets(s, Inches(0.5), Inches(4.1), Inches(7.0), Inches(2.5), es["key_messages"], size=15, space=8,
-              name="Key messages")
-    d.text(s, Inches(0.5), Inches(6.62), Inches(7.2), Inches(0.35), [[("Group materiality: ", {"bold": True}),
-           ("variances above 5% and above AED 75k (subsidiaries: 5% and AED 50k).", {})]],
-           size=11, color=GREY, name="Materiality note")
-    d.text(s, Inches(7.9), Inches(3.75), Inches(5), Inches(0.35), "OPERATING RESULT VS BUDGET BY ENTITY, AED M", size=12,
+    top = Inches(3.75)
+    if bsv:
+        mw = Inches(2.3)
+        for i, t in enumerate(bsv["tiles"]):
+            mini_tile(d, s, Inches(0.5) + i * (mw + Inches(0.2075)), Inches(3.45), mw, Inches(1.0), t,
+                      name=f"Position {t['lab']}")
+        top = Inches(4.62)
+    d.text(s, Inches(0.5), top, Inches(6), Inches(0.35), "KEY MESSAGES", size=12, bold=True, color=TEAL)
+    d.bullets(s, Inches(0.5), top + Inches(0.35), Inches(7.2), Inches(6.95 if bsv else 6.6) - top - Inches(0.35),
+              es["key_messages"], size=12 if bsv else 15, space=3 if bsv else 8, name="Key messages")
+    if bsv:
+        s.notes_slide.notes_text_frame.text = ("Group materiality: variances above 5% and above AED 75k (subsidiaries: "
+                                               "5% and AED 50k). Position tiles: group balance sheet after "
+                                               "intercompany elimination.")
+    else:
+        d.text(s, Inches(0.5), Inches(6.62), Inches(7.2), Inches(0.35), [[("Group materiality: ", {"bold": True}),
+               ("variances above 5% and above AED 75k (subsidiaries: 5% and AED 50k).", {})]],
+               size=11, color=GREY, name="Materiality note")
+    d.text(s, Inches(7.9), top, Inches(5), Inches(0.35), "OPERATING RESULT VS BUDGET BY ENTITY, AED M", size=12,
            bold=True, color=TEAL)
     cats = [x["entity_name"] for x in cons["contribution"]]
-    d.bars(s, Inches(7.9), Inches(4.05), Inches(4.93), Inches(2.85), cats,
+    d.bars(s, Inches(7.9), top + Inches(0.3), Inches(4.93), Inches(6.9) - top - Inches(0.3), cats,
            [("Actual", [x["operating_result"]["actual"] / 1e6 for x in cons["contribution"]]),
             ("Budget", [x["operating_result"]["budget"] / 1e6 for x in cons["contribution"]])], [NAVY, BUD],
            fmt="#,##0.00", name="Entity operating profit")
@@ -898,6 +1099,8 @@ def group_deck(cons: dict, com: dict, rev1: dict, out: Path):
            anchor=MSO_ANCHOR.MIDDLE)
 
     # eliminations & review
+    if bsv:   # group balance sheet, cash flow and working capital (after intercompany elimination)
+        bs_slides(d, bsv, "Group")
     s = d.slide("Eliminations & group review | Group", T["eliminations"],
                 notes=com["sections"]["review"])
     ic = cons["ic_reconciliation"][0]

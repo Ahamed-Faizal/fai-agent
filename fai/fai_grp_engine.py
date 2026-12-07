@@ -434,7 +434,10 @@ def consolidate(packages: list[dict], mapping: pd.DataFrame, review_res: dict,
         outlook["sensitivities_total_op"] = sum((e["sensitivity"] or {}).get("impact", {}).get("operating_result", 0.0)
                                                 for e in outlook["entities"])
 
+    import fai_bs_engine as bse
+    balance_sheet = bse.consolidate([by_code[c] for c in codes], group, {c: ENTITY_SHORT[c] for c in codes})
     return {
+        "balance_sheet": balance_sheet,
         "outlook": outlook,
         "header": {"group_code": GROUP["code"], "group_name": GROUP["name"], "fiscal_year": h0["fiscal_year"],
                    "period_to": h0["period_to"], "budget_version": h0["budget_version"], "currency": "AED",

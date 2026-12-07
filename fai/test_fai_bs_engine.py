@@ -193,6 +193,61 @@ def _():
     assert a["cash"] == b["cash"] and a["trade_receivables"] == b["trade_receivables"]
 
 
+# ---------------------------------------------------------------- group and reports
+import scenario_month_end as sc  # noqa: E402
+
+_ddf, _msf, _rev, _emails, _ = sc.round1()
+_msf2, _rev2, CONS = sc.round2(_ddf, _rev)
+GBS = CONS["balance_sheet"]
+
+
+@case("Group balance sheet: 4 checks pass and intercompany balances eliminate in full", "Standard")
+def _():
+    assert all(c["status"] == "PASS" for c in GBS["checks"]), GBS["checks"]
+    lines = {x["line"] for x in GBS["statement"]["lines"]}
+    assert not any("Intercompany" in x for x in lines)
+
+
+@case("Group cash and receivables equal the sum of the subsidiaries (IC excluded)", "Standard")
+def _():
+    subs = [RUN[DDF.name], RUN[MSF2.name]]
+    cash = sum(r["balance_sheet"]["dashboard"]["cash"]["close"] for r in subs)
+    assert abs(GBS["dashboard"]["cash"]["close"] - cash) < 0.02
+    tr = sum(r["balance_sheet"]["dashboard"]["trade_receivables"]["close"] for r in subs)
+    assert abs(GBS["dashboard"]["trade_receivables"]["close"] - tr) < 0.02
+
+
+@case("Group top customers merge across companies: Saffron Bay is one customer of both", "Standard")
+def _():
+    top = GBS["receivables"]["top"][0]
+    sub = [x for r in (RUN[DDF.name], RUN[MSF2.name]) for x in r["balance_sheet"]["receivables"]["ledger"]
+           if x["name"] == "Saffron Bay Hypermarkets"]
+    assert top["name"] == "Saffron Bay Hypermarkets" and "," in top["entities"]
+    assert abs(top["balance"] - sum(x["balance"] for x in sub)) < 0.02
+
+
+@case("Reports: MIS and BRM include the balance sheet pages for a subsidiary and the group", "Standard")
+def _():
+    import fai_pipeline as P
+    from pptx import Presentation
+    out = Path(tempfile.mkdtemp())
+    prep = P.prepare_sub(DDF, P.demo_assumptions(1100, 1), 1)
+    com = P.sub_commentary(prep, demo=P.demo_commentary(1100, 1))
+    files = P.render_sub(P.submit(prep, com["commentary"]), out, pdf=False)
+    html = Path(files["mis_html"]).read_text()
+    assert "Financial position at" in html and "Top 5 customers" in html and "Cash flow YTD" in html
+    titles = [sh.text_frame.text for sl in Presentation(files["brm_pptx"]).slides for sh in sl.shapes
+              if sh.name == "Kicker"]
+    for k in ("FINANCIAL POSITION", "BALANCE SHEET & CASH FLOW", "RECEIVABLES & PAYABLES", "STOCK NEAR EXPIRY"):
+        assert any(t.startswith(k) for t in titles), (k, titles)
+    gcom = P.group_commentary(CONS, demo=P.demo_commentary(None))
+    gfiles = P.render_group(CONS, gcom["commentary"], gcom.get("check", {}), _rev, _emails, out, pdf=False)
+    gtitles = [sh.text_frame.text for sl in Presentation(gfiles["brm_pptx"]).slides for sh in sl.shapes
+               if sh.name == "Kicker"]
+    assert any(t.startswith("FINANCIAL POSITION | GROUP") for t in gtitles), gtitles
+    assert "Saffron Bay Hypermarkets (both companies)" in Path(gfiles["mis_html"]).read_text()
+
+
 if __name__ == "__main__":
     w = max(len(r[1]) for r in results)
     for kind, name, status, detail in results:

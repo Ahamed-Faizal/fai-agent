@@ -14,7 +14,7 @@ from jinja2 import Environment
 
 import fai_commentary_check as chk
 import fai_grp_prompt as gp
-from fai_report import fm, fk, fp, cls, to_pdf, waterfall
+from fai_report import BS_A, BS_B, BS_CSS, fm, fk, fp, cls, to_pdf, waterfall
 
 LINES = [("revenue", "Revenue"), ("cogs", "Cost of goods sold"), ("gross_profit", "Gross profit"),
          ("ga_expenses", "G&A expenses"), ("payroll", "Payroll"), ("operating_result", "Operating profit")]
@@ -57,6 +57,14 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
  svg.wf .wv { font: 600 9px Arial; fill: #1d2330; } svg.wf .wl { font: 9px Arial; fill: #4a5263; }
  svg.wf .wc { stroke: #9aa3b2; stroke-dasharray: 3 2; }
  .pb { page-break-before: always; }
+ .tiles { display: grid; gap: 8px; margin: 8px 0 12px; }
+ .tile { background: #F3F5F9; border-radius: 8px; padding: 8px 10px; }
+ .tile .lab { font-size: 7.5pt; font-weight: 700; color: #5b6475; text-transform: uppercase; }
+ .tile .val { font-size: 13.5pt; font-weight: 700; color: #1F3864; margin: 2px 0; white-space: nowrap; }
+ .tile .var { font-weight: 700; } .tile .sub { font-size: 8pt; color: #5b6475; }
+ .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+ ul { margin: 4px 0 6px 16px; padding: 0; }
+[[BS_CSS]]
  footer { margin-top: 26px; border-top: 1px solid #d5dae3; padding-top: 6px; font-size: 8pt; color: #7a8292; }
 </style></head><body><div class="page">
 <div class="banner">Synthetic demo data – fictional companies. Prepared by FAI Grp. Agent from Finance Manager-approved subsidiary packages; figures calculated by code, commentary drafted by AI and checked against the data.</div>
@@ -83,6 +91,9 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
   <td class="{{ 'fav' if gm.variance_pts > 0 else 'adv' }}">{{ '%+.1f' % gm.variance_pts }}%</td><td></td></tr>
 </table>
 <p class="note">Entity columns show actuals. Sign convention: revenue positive, expenses negative (in brackets); a positive variance is favourable.</p>
+{% if bsv %}<h3>Financial position at {{ bsv.close_lbl }} (group, after intercompany elimination; change since {{ bsv.open_lbl }})</h3>
+<div class="tiles five">{% for t in bsv.tiles %}<div class="tile"><div class="lab">{{ t.lab }}</div><div class="val">{{ t.val }}</div>
+ <div class="var {{ t.cls }}">{{ t.delta }}</div><div class="sub">{{ t.sub }}</div></div>{% endfor %}</div>{% endif %}
 <h3>Key messages</h3>
 <ul class="km">{% for m in c.executive_summary.key_messages %}<li>{{ m }}</li>{% endfor %}</ul>
 
@@ -142,7 +153,16 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 </table>
 <p class="note">AED k.</p>
 
-<h2>6. Eliminations and intercompany</h2>
+{% if bsv %}
+<h2 class="pb">6. Financial position and cash flow (actuals)</h2>
+<div class="headline">{{ bsv.head.position }}</div>
+[[BS_A]]
+<p class="note">{{ bsv.raw.basis }}</p>
+<h2 class="pb">7. Receivables, payables, stock and people</h2>
+<div class="headline">{{ bsv.head.ledgers }}</div>
+[[BS_B]]
+{% endif %}
+<h2>{{ 8 if bsv else 6 }}. Eliminations and intercompany</h2>
 <p>{{ c.sections.eliminations }}</p>
 <table><tr><th style="text-align:left">Entry</th><th style="text-align:left">Debit</th><th style="text-align:left">Credit</th><th>Actual (AED)</th><th>Budget (AED)</th></tr>
 {% for e in elims %}<tr><td class="l">{{ e.description }}</td><td class="l">{{ e.dr }}</td><td class="l">{{ e.cr }}</td><td>{{ '{:,.2f}'.format(e.actual) }}</td><td>{{ '{:,.2f}'.format(e.budget) }}</td></tr>{% endfor %}
@@ -154,7 +174,7 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 {% endfor %}</table>
 <p class="note">AED. Matched invoice by invoice after Mirage Sips recorded invoice SI-1100-2610017 in version 2. {{ h.assumptions[0] }}</p>
 
-<h2>7. Group review and approvals</h2>
+<h2>{{ 9 if bsv else 7 }}. Group review and approvals</h2>
 <p>{{ c.sections.review }}</p>
 <h3>Group review checks (final run)</h3>
 <table><tr><th>#</th><th style="text-align:left">Check</th><th>Result</th></tr>
@@ -172,6 +192,9 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <p class="note">{{ h.assumptions[1] }}</p>
 <footer>FAI Grp. Agent · {{ h.data_notice }} · Draft for Group Finance Manager review before release to HQ management.</footer>
 </div></body></html>"""
+
+
+TEMPLATE = TEMPLATE.replace("[[BS_A]]", BS_A).replace("[[BS_B]]", BS_B).replace("[[BS_CSS]]", BS_CSS)
 
 
 def build(cons, com, rev1, emails, gcheck):
@@ -281,7 +304,8 @@ def build(cons, com, rev1, emails, gcheck):
         gm=P["gp_margin_pct"], contrib=contrib, op_wf=op_wf, cat_rows=cat_rows, drivers=drivers, texts=texts,
         ga_rows=ga_rows, ga_tot=ga_tot, pay_rows=pay_rows, pay_tot=pay_tot, elims=cons["elimination_entries"],
         ic=rev1_pairs_final(cons), checks=cons["review"]["checks"], gcheck=gcheck,
-        resolution=cons["review"]["resolution_log"], trail=trail, review_status=review_status, ol=ol)
+        resolution=cons["review"]["resolution_log"], trail=trail, review_status=review_status, ol=ol,
+        bsv=__import__("fai_bs_view").view(cons["balance_sheet"], com) if cons.get("balance_sheet") else None)
 
 
 def rev1_pairs_final(cons):

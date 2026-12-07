@@ -139,7 +139,7 @@ TEMPLATE = r"""<!DOCTYPE html>
  svg.wf .wv { font: 600 9px Arial; fill: #1d2330; } svg.wf .wl { font: 9px Arial; fill: #4a5263; }
  svg.wf .wc { stroke: #9aa3b2; stroke-dasharray: 3 2; }
  .pb { page-break-before: always; }
- .pass { color: #1E6B48; font-weight: 700; } .fail { color: #A3271B; font-weight: 700; }
+[[BS_CSS]] .pass { color: #1E6B48; font-weight: 700; } .fail { color: #A3271B; font-weight: 700; }
  footer { margin-top: 14px; border-top: 1px solid #d5dae3; padding-top: 4px; font-size: 7.5pt; color: #7a8292; }
 </style></head><body><div class="page">
 <div class="banner">Synthetic demo data – fictional company · FAI Sub. Agent: numbers calculated by code, commentary checked against the data</div>
@@ -154,6 +154,9 @@ TEMPLATE = r"""<!DOCTYPE html>
 <div class="tiles">{% for t in kpis %}<div class="tile"><div class="lab">{{ t.lab }}</div><div class="val">{{ t.val }}</div>
  <div class="var {{ t.cls }}">{{ t.arrow }} {{ t.var }}</div><div class="sub">{{ t.sub }}</div></div>{% endfor %}</div>
 <p class="note" style="margin:-4px 0 8px"><b>Materiality:</b> variances above 5% and above AED 50k are commented on (both conditions, unrounded). Status dots compare YTD actual with budget.</p>
+{% if bsv %}<div class="subhead">Financial position at {{ bsv.close_lbl }} (actuals; change since {{ bsv.open_lbl }})</div>
+<div class="tiles five">{% for t in bsv.tiles %}<div class="tile"><div class="lab">{{ t.lab }}</div><div class="val">{{ t.val }}</div>
+ <div class="var {{ t.cls }}">{{ t.delta }}</div><div class="sub">{{ t.sub }}</div></div>{% endfor %}</div>{% endif %}
 <div class="two">
  <div><b>Key messages</b><ul>{% for m in c.executive_summary.key_messages %}<li>{{ m }}</li>{% endfor %}</ul></div>
  <table>
@@ -215,6 +218,13 @@ TEMPLATE = r"""<!DOCTYPE html>
 </div>
 <p class="note">G&amp;A: material and largest accounts shown; full list in the appendix. HC = closing headcount actual / budget. {{ c.intercompany_note }}</p>
 
+{% if bsv %}
+<div class="kicker pb">5 · Financial position and cash flow (actuals)</div>
+<h2>{{ bsv.head.position }}</h2>
+[[BS_A]]<div class="kicker pb">6 · Receivables, payables, stock and people</div>
+<h2>{{ bsv.head.ledgers }}</h2>
+[[BS_B]]{% endif %}
+
 <div class="kicker pb">Appendix</div>
 <h2>Material lines, assumptions and checks</h2>
 {% for a in appendix %}
@@ -238,6 +248,46 @@ TEMPLATE = r"""<!DOCTYPE html>
 <p class="note">Materiality: variance above AED 50,000 and above 5% (unrounded); unbudgeted lines above AED 50,000. Sign convention: revenue positive, expenses negative; positive variance is favourable.</p>
 <footer>FAI Sub. Agent · engine v{{ h.engine_version }} · {{ h.data_notice }}</footer>
 </div></body></html>"""
+
+
+BS_A = r"""<div class="two even">
+ <div><table><tr><th>Balance sheet, AED m</th><th>{{ bsv.open_lbl }}</th><th>{{ bsv.close_lbl }}</th><th>Movement</th></tr>
+  {% for r in bsv.bs_rows %}{% if r.kind == 'sec' %}<tr class="sec"><td colspan="4">{{ r.label }}</td></tr>{% else %}<tr class="{{ r.kind }}"><td class="l">{{ r.label }}</td><td>{{ r.open }}</td><td>{{ r.close }}</td><td>{{ r.mv }}</td></tr>{% endif %}{% endfor %}
+ </table>
+ <p class="note">Net working capital = trade and intercompany receivables + inventory + prepayments − trade and intercompany payables − accruals.</p></div>
+ <div><table><tr><th>Cash flow YTD, AED m</th><th>{{ bsv.close_lbl[-8:] }} YTD</th></tr>
+  {% for r in bsv.cf_rows %}<tr class="{{ r.kind }}"><td class="l">{{ r.label }}</td><td>{{ r.amt }}</td></tr>{% endfor %}</table>
+  <p class="headline" style="font-size:10.5pt;margin:4px 0">{{ bsv.head.cash }}</p>
+  <table><tr><th>Working capital, days</th><th>{{ bsv.open_lbl }}</th><th>{{ bsv.close_lbl }}</th><th>Change</th></tr>
+  {% for r in bsv.days %}<tr class="{{ 'tot' if loop.last else '' }}"><td class="l">{{ r.label }}</td><td>{{ r.open }}</td><td>{{ r.close }}</td><td class="{{ r.cls }}">{{ r.chg }}</td></tr>{% endfor %}</table>
+  <p class="note">{{ bsv.notes.days_basis }}</p></div>
+</div>
+
+"""
+BS_B = r"""{% for title, rows, note, who in [('Top 5 customers – ageing by invoice date, AED k', bsv.ar_rows, bsv.notes.receivables, 'Customer'), ('Top 5 suppliers – ageing by invoice date, AED k', bsv.ap_rows, bsv.notes.payables, 'Supplier')] %}
+<div class="subhead">{{ title }}</div>
+<table><tr><th>{{ who }}</th><th>Terms (days)</th><th>0–30</th><th>31–60</th><th>61–90</th><th>Over 90</th><th>Total</th><th>Share</th></tr>
+{% for r in rows %}<tr class="{{ r.kind }}"><td class="l">{{ r.name }}</td><td>{{ r.terms }}</td><td>{{ r.b0 }}</td><td>{{ r.b1 }}</td><td>{{ r.b2 }}</td><td class="{{ 'adv' if r.b3 not in ('–', '0') and r.kind == '' else '' }}">{{ r.b3 }}</td><td>{{ r.tot }}</td><td>{{ r.share }}</td></tr>{% endfor %}</table>
+<p class="note" style="margin-top:-4px">{{ note }}</p>
+{% endfor %}
+<div>
+ <div><div class="subhead">Stock within 90 days of expiry, AED k</div>
+  <table><tr><th>Product</th><th>Expiry</th><th>Days left</th><th>Value</th><th>Days of sales</th><th>At risk</th></tr>
+  {% for r in bsv.exp_rows %}<tr><td class="l" style="white-space:nowrap">{{ r.name }}</td><td>{{ r.expiry }}</td><td>{{ r.days_left }}</td><td>{{ r.value }}</td><td>{{ r.days_sales }}</td><td class="{{ 'adv' if r.flag else '' }}">{{ r.risk }}</td></tr>{% endfor %}</table>
+  <p class="note">{{ bsv.notes.expiry }} {{ bsv.notes.expiry_method }}</p></div>
+ <div><div class="subhead">Headcount by nationality at {{ bsv.close_lbl }}</div>
+  <table style="width:62%"><tr><th>{{ 'Company' if bsv.raw.ic_elimination else 'Department' }}</th><th>Emirati</th><th>Expatriate</th><th>Total</th><th>Emirati %</th></tr>
+  {% for r in bsv.hc_rows %}<tr class="{{ r.kind or '' }}"><td class="l" style="white-space:nowrap">{{ r.dept }}</td><td>{{ r.em }}</td><td>{{ r.ex }}</td><td>{{ r.tot }}</td><td>{{ r.pct }}</td></tr>{% endfor %}</table></div>
+</div>
+"""
+BS_CSS = r""" .tiles.five { grid-template-columns: repeat(5, 1fr); gap: 8px; }
+ .tiles.five .val { font-size: 13.5pt; }
+ .tiles.five .var { font-size: 9pt; }
+ .subhead { font-size: 9pt; font-weight: 700; color: #0E7C86; text-transform: uppercase; letter-spacing: .4px; margin: 6px 0 0; }
+ tr.sec td { font-weight: 700; color: #1F3864; border-bottom: 1px solid #c9d0dc; padding-top: 6px; }
+ tr.memo td { color: #5b6475; font-style: italic; }
+"""
+TEMPLATE = TEMPLATE.replace("[[BS_A]]", BS_A).replace("[[BS_B]]", BS_B).replace("[[BS_CSS]]", BS_CSS)
 
 
 def build(res: dict, com: dict, check: dict, backtest: dict | None = None) -> str:
@@ -384,6 +434,8 @@ def build(res: dict, com: dict, check: dict, backtest: dict | None = None) -> st
     status_label = {"Draft": "DRAFT – pending Finance Manager approval",
                     "Pending approval": "PENDING – Finance Manager approval",
                     "Approved": f"Approved by {h.get('approved_by')}"}.get(h["status"], h["status"])
+    import fai_bs_view
+    bsv = fai_bs_view.view(res["balance_sheet"], com) if res.get("balance_sheet") else None
     env = Environment(autoescape=True)
     env.globals["tag"] = tag
     return env.from_string(TEMPLATE).render(
@@ -391,7 +443,7 @@ def build(res: dict, com: dict, check: dict, backtest: dict | None = None) -> st
         pnl_rows=pnl_rows, gm=p["gp_margin_pct"], cat_rows=cat_rows, rev_tot=rev_tot, gp_rows=gp_rows,
         ga_rows=ga_rows, ga_tot=ga_tot, pay_rows=pay_rows, pay_tot=pay_tot, drv={"revenue": res["drivers"]["revenue_by_sku"], "gross_profit": res["drivers"]["gross_profit_by_sku"]},
         rev_wf=rev_wf, gp_wf=gp_wf, ic=res["intercompany"], validation=sorted(res["validation"], key=lambda v: str(v["id"]).startswith("BS-")), appendix=appendix, ol=ol,
-        kpis=kpis, decisions=__import__("fai_decisions").merge(__import__("fai_decisions").sub_candidates(res),
+        kpis=kpis, bsv=bsv, decisions=__import__("fai_decisions").merge(__import__("fai_decisions").sub_candidates(res),
                                                                com.get("actions", [])))
 
 
