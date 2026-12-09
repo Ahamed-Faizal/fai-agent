@@ -70,6 +70,10 @@ def view(bs: dict, com: dict | None = None) -> dict:
     ]
     for t in tiles:
         t["cls"] = "" if t["good"] is None else ("fav" if t["good"] else "adv")
+    # MIS review 9 Dec: Emiratisation on the executive summary
+    people_tile = dict(lab="Emiratisation", val=f"{hc['emirati_pct']:.1f}%",
+                       delta=f"{hc['emirati']} Emirati of {hc['total']} employees", good=None, cls="",
+                       sub=f"{hc['expatriate']} expatriate employees")
 
     # ---- factual headlines
     late = max(ar["top"], key=lambda x: x["ageing"]["over_90"]) if ar["top"] else None
@@ -85,6 +89,8 @@ def view(bs: dict, com: dict | None = None) -> dict:
                     f"Top 5 customers hold {ar['top5_share_pct']:.0f}% of receivables; nothing over 90 days"),
         "stock_people": (f"{aed(exp['at_risk_total'])} of stock likely to expire unsold; Emiratis are "
                          f"{hc['emirati_pct']:.1f}% of headcount"),
+        "stock": (f"{aed(exp['at_risk_total'])} of the {aed(exp['total'])} expiring within {exp['window_days']} days "
+                  f"is likely to go unsold"),
     }
     wcom = (com or {}).get("working_capital") or {}
     for key in head:
@@ -178,6 +184,7 @@ def view(bs: dict, com: dict | None = None) -> dict:
                        f"(opening: FY{int(open_lbl[-4:])} × 365). Receivable and payable days include "
                        f"intercompany balances."),
     }
-    return dict(open_lbl=open_lbl, close_lbl=close_lbl, short_open=short_open, tiles=tiles, head=head,
+    return dict(open_lbl=open_lbl, close_lbl=close_lbl, short_open=short_open, tiles=tiles, people_tile=people_tile,
+                head=head,
                 bs_rows=rows, cf_rows=cfr, days=days, ar_rows=ar_rows, ap_rows=ap_rows, ar_pct=ar_pct,
                 ap_pct=ap_pct, exp_rows=exp_rows, hc_rows=hc_rows, notes=notes, raw=bs)

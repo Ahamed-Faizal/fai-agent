@@ -201,6 +201,29 @@ def check(commentary: dict, payload: dict) -> dict:
 
     errors += style_errors(list(_texts(commentary)))
 
+    # MIS review 9 Dec: "higher purchase costs reduced gross profit by AED 2.28m" while gross profit fell AED 1.56m.
+    # A bridge effect larger than the total may only be quoted together with the total.
+    item_amounts = {str(d.get("variance_aed", "")).lstrip("-") for a in payload.get("drivers", {}).values()
+                    for d in a.get("top", [])}        # an item's own variance may equal a bridge effect (new SKU)
+    for bridge, total_key in (("gp_bridge_aed", "gross_profit"), ("revenue_bridge_aed", "revenue")):
+        total = str(payload.get("pnl_summary", {}).get(total_key, {}).get("variance_aed", "")).lstrip("-")
+        if not total:
+            continue
+        for eff, val in (payload.get(bridge) or {}).items():
+            v = str(val).lstrip("-")
+            if v in item_amounts:
+                continue
+            if _num(re.sub(r"[mk]$", "", v)) * (1e6 if v.endswith("m") else 1e3) <= \
+                    _num(re.sub(r"[mk]$", "", total)) * (1e6 if total.endswith("m") else 1e3):
+                continue
+            for loc, text, _ in _texts(commentary):
+                if ".drivers[" in loc:      # a driver quotes its own variance, which can equal a bridge effect
+                    continue
+                if re.search(rf"AED {re.escape(v)}\b", text) and f"AED {total}" not in text:
+                    errors.append({"rule": "bridge_without_total", "where": loc,
+                                   "detail": f"quotes the {eff.replace('_', ' ')} effect AED {v} without the total "
+                                             f"{total_key.replace('_', ' ')} movement AED {total}"})
+
     # 2-4. drivers: direction, reasons, questions
     q_ids = {q.get("id") for q in commentary.get("open_questions", [])}
     for sec, body in commentary.get("sections", {}).items():

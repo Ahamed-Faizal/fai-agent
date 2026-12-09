@@ -14,7 +14,7 @@ from jinja2 import Environment
 
 import fai_commentary_check as chk
 import fai_grp_prompt as gp
-from fai_report import BS_A, BS_B, BS_CSS, fm, fk, fp, cls, to_pdf, waterfall
+from fai_report import BS_A, BS_B, BS_CSS, BS_HC, fm, fk, fp, cls, to_pdf, waterfall
 
 LINES = [("revenue", "Revenue"), ("cogs", "Cost of goods sold"), ("gross_profit", "Gross profit"),
          ("ga_expenses", "G&A expenses"), ("payroll", "Payroll"), ("operating_result", "Operating profit")]
@@ -91,8 +91,8 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
   <td class="{{ 'fav' if gm.variance_pts > 0 else 'adv' }}">{{ '%+.1f' % gm.variance_pts }}%</td><td></td></tr>
 </table>
 <p class="note">Entity columns show actuals. Sign convention: revenue positive, expenses negative (in brackets); a positive variance is favourable.</p>
-{% if bsv %}<h3>Financial position at {{ bsv.close_lbl }} (group, after intercompany elimination; change since {{ bsv.open_lbl }})</h3>
-<div class="tiles five">{% for t in bsv.tiles %}<div class="tile"><div class="lab">{{ t.lab }}</div><div class="val">{{ t.val }}</div>
+{% if bsv %}<h3>Financial position and people at {{ bsv.close_lbl }} (group, after intercompany elimination; change since {{ bsv.open_lbl }})</h3>
+<div class="tiles six">{% for t in bsv.tiles + [bsv.people_tile] %}<div class="tile"><div class="lab">{{ t.lab }}</div><div class="val">{{ t.val }}</div>
  <div class="var {{ t.cls }}">{{ t.delta }}</div><div class="sub">{{ t.sub }}</div></div>{% endfor %}</div>{% endif %}
 <h3>Key messages</h3>
 <ul class="km">{% for m in c.executive_summary.key_messages %}<li>{{ m }}</li>{% endfor %}</ul>
@@ -154,15 +154,12 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <p class="note">AED k.</p>
 
 {% if bsv %}
-<h2 class="pb">6. Financial position and cash flow (actuals)</h2>
-<div class="headline">{{ bsv.head.position }}</div>
-[[BS_A]]
-<p class="note">{{ bsv.raw.basis }}</p>
-<h2 class="pb">7. Receivables, payables, stock and people</h2>
+[[BS_HC]]
+<h2 class="pb">6. Receivables, payables and stock</h2>
 <div class="headline">{{ bsv.head.ledgers }}</div>
 [[BS_B]]
 {% endif %}
-<h2>{{ 8 if bsv else 6 }}. Eliminations and intercompany</h2>
+<h2>{{ 7 if bsv else 6 }}. Eliminations and intercompany</h2>
 <p>{{ c.sections.eliminations }}</p>
 <table><tr><th style="text-align:left">Entry</th><th style="text-align:left">Debit</th><th style="text-align:left">Credit</th><th>Actual (AED)</th><th>Budget (AED)</th></tr>
 {% for e in elims %}<tr><td class="l">{{ e.description }}</td><td class="l">{{ e.dr }}</td><td class="l">{{ e.cr }}</td><td>{{ '{:,.2f}'.format(e.actual) }}</td><td>{{ '{:,.2f}'.format(e.budget) }}</td></tr>{% endfor %}
@@ -174,7 +171,7 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 {% endfor %}</table>
 <p class="note">AED. Matched invoice by invoice after Mirage Sips recorded invoice SI-1100-2610017 in version 2. {{ h.assumptions[0] }}</p>
 
-<h2>{{ 9 if bsv else 7 }}. Group review and approvals</h2>
+<h2>{{ 8 if bsv else 7 }}. Group review and approvals</h2>
 <p>{{ c.sections.review }}</p>
 <h3>Group review checks (final run)</h3>
 <table><tr><th>#</th><th style="text-align:left">Check</th><th>Result</th></tr>
@@ -190,11 +187,18 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 {% for a in trail %}<tr><td class="l">{{ a.step }}</td><td class="l">{{ a.by }}</td><td class="l">{{ a.at }}</td></tr>{% endfor %}
 </table>
 <p class="note">{{ h.assumptions[1] }}</p>
+{% if bsv %}
+<h2 class="pb">Appendix · Group financial position and cash flow (actuals)</h2>
+<div class="headline">{{ bsv.head.position }}</div>
+[[BS_A]]
+<p class="note">{{ bsv.raw.basis }}</p>
+{% endif %}
 <footer>FAI Grp. Agent · {{ h.data_notice }} · Draft for Group Finance Manager review before release to HQ management.</footer>
 </div></body></html>"""
 
 
-TEMPLATE = TEMPLATE.replace("[[BS_A]]", BS_A).replace("[[BS_B]]", BS_B).replace("[[BS_CSS]]", BS_CSS)
+TEMPLATE = (TEMPLATE.replace("[[BS_A]]", BS_A).replace("[[BS_B]]", BS_B).replace("[[BS_HC]]", BS_HC)
+            .replace("[[BS_CSS]]", BS_CSS))
 
 
 def build(cons, com, rev1, emails, gcheck):

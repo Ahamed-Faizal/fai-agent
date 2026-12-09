@@ -66,7 +66,8 @@ def _call(client, model, system, messages, effort=DEFAULT_EFFORT):
 
 # Wording-only rules: if these are all that is left after the rewrite, one more short pass is allowed.
 # Rules about numbers, directions, reasons and coverage never get the extra pass.
-STYLE_RULES = {"too_long", "too_many_items", "unit_style", "terminology", "plain_language", "missing_title"}
+STYLE_RULES = {"too_long", "too_many_items", "unit_style", "terminology", "plain_language", "missing_title",
+               "bridge_without_total"}
 
 
 def _first_messages(kind: str, payload: dict) -> list:

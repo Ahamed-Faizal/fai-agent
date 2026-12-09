@@ -3,7 +3,7 @@
     "headline": "Operating profit AED 6.97m, AED 1.61m (18.8%) behind budget, driven by higher rice purchase costs.",
     "key_messages": [
       "Revenue AED 95.67m, AED 1.47m (1.6%) ahead: Dates growth offsets weaker Rice and the delisted pasta line.",
-      "Gross margin 30.2% vs 32.4% budget (down 2.1%): higher purchase costs reduced gross profit by AED 2.28m, mainly rice.",
+      "Gross margin 30.2% vs 32.4% budget: gross profit AED 1.56m behind; purchase costs AED 2.28m higher, partly offset by volume.",
       "Operating costs close to budget: G&A AED 158k over, payroll AED 114k under.",
       "Full-year outlook AED 8.57m, AED 2.04m (19.2%) below budget; bringing the rice price increase forward adds AED 152k."
     ]
@@ -13,38 +13,114 @@
       "title": "Dates growth puts revenue AED 1.47m ahead of budget",
       "overview": "New SKUs added AED 1.34m and higher volumes AED 593k; lower prices cost AED 309k and mix AED 159k.",
       "drivers": [
-        {"id": "DDF-1001", "item": "Medjool Dates Premium 1kg", "text": "Medjool Dates: AED 1.90m (16.3%) ahead, mainly volume (AED 1.63m). Stronger Ramadan and two new hypermarket listings.", "reason_status": "fm_supplied"},
-        {"id": "DDF-2001", "item": "Basmati Rice Extra Long 5kg", "text": "Basmati Rice: AED 1.49m (7.8%) behind on volume (AED 921k) and price (AED 566k). Shelf prices held under key-account agreements.", "reason_status": "fm_supplied"},
-        {"id": "DDF-1003", "item": "Stuffed Dates Gift Tray 750g", "text": "Stuffed Dates Gift Tray: AED 1.38m (18.3%) ahead on volume. One-off corporate Ramadan order in March.", "reason_status": "fm_supplied"},
-        {"id": "DDF-5002", "item": "Organic Quinoa 500g", "text": "Organic Quinoa: AED 1.34m revenue without a budget. June launch approved after budget sign-off; early sales are good.", "reason_status": "fm_supplied"},
-        {"id": "DDF-2002", "item": "Sella Rice 10kg", "text": "Sella Rice: AED 1.25m (10.2%) behind, mainly volume (AED 1.06m). A hotel-group catering contract was lost in Q2.", "reason_status": "fm_supplied"}
+        {
+          "id": "DDF-1001",
+          "item": "Medjool Dates Premium 1kg",
+          "text": "Medjool Dates: AED 1.90m (16.3%) ahead, mainly volume (AED 1.63m). Stronger Ramadan and two new hypermarket listings.",
+          "reason_status": "fm_supplied"
+        },
+        {
+          "id": "DDF-2001",
+          "item": "Basmati Rice Extra Long 5kg",
+          "text": "Basmati Rice: AED 1.49m (7.8%) behind on volume (AED 921k) and price (AED 566k). Shelf prices held under key-account agreements.",
+          "reason_status": "fm_supplied"
+        },
+        {
+          "id": "DDF-1003",
+          "item": "Stuffed Dates Gift Tray 750g",
+          "text": "Stuffed Dates Gift Tray: AED 1.38m (18.3%) ahead on volume. One-off corporate Ramadan order in March.",
+          "reason_status": "fm_supplied"
+        },
+        {
+          "id": "DDF-5002",
+          "item": "Organic Quinoa 500g",
+          "text": "Organic Quinoa: AED 1.34m revenue without a budget. June launch approved after budget sign-off; early sales are good.",
+          "reason_status": "fm_supplied"
+        },
+        {
+          "id": "DDF-2002",
+          "item": "Sella Rice 10kg",
+          "text": "Sella Rice: AED 1.25m (10.2%) behind, mainly volume (AED 1.06m). A hotel-group catering contract was lost in Q2.",
+          "reason_status": "fm_supplied"
+        }
       ]
     },
     "gross_profit": {
       "title": "Higher rice purchase costs cut gross margin from 32.4% to 30.2%",
       "overview": "Gross profit AED 1.56m (5.1%) behind: higher purchase costs AED 2.28m and lower prices AED 309k, partly offset by volume and new SKUs.",
       "drivers": [
-        {"id": "DDF-2001", "item": "Basmati Rice Extra Long 5kg", "text": "Basmati Rice: AED 1.65m (36.4%) behind. Cost per bag AED 30.80 vs AED 29.00 after Indian export price rises; price increase from January.", "reason_status": "fm_supplied"},
-        {"id": "DDF-2002", "item": "Sella Rice 10kg", "text": "Sella Rice: AED 899k (33.5%) behind, from higher purchase cost (AED 478k) and the lost catering volume.", "reason_status": "fm_supplied"},
-        {"id": "DDF-1001", "item": "Medjool Dates Premium 1kg", "text": "Medjool Dates: AED 579k (14.4%) ahead on volume (AED 562k) and price (AED 271k).", "reason_status": "fm_supplied"},
-        {"id": "DDF-1003", "item": "Stuffed Dates Gift Tray 750g", "text": "Stuffed Dates Gift Tray: AED 524k (15.3%) ahead from the one-off March corporate order.", "reason_status": "fm_supplied"},
-        {"id": "DDF-5002", "item": "Organic Quinoa 500g", "text": "Organic Quinoa: AED 459k gross profit without a budget, at a 34.2% margin.", "reason_status": "fm_supplied"}
+        {
+          "id": "DDF-2001",
+          "item": "Basmati Rice Extra Long 5kg",
+          "text": "Basmati Rice: AED 1.65m (36.4%) behind. Cost per bag AED 30.80 vs AED 29.00 after Indian export price rises; price increase from January.",
+          "reason_status": "fm_supplied"
+        },
+        {
+          "id": "DDF-2002",
+          "item": "Sella Rice 10kg",
+          "text": "Sella Rice: AED 899k (33.5%) behind, from higher purchase cost (AED 478k) and the lost catering volume.",
+          "reason_status": "fm_supplied"
+        },
+        {
+          "id": "DDF-1001",
+          "item": "Medjool Dates Premium 1kg",
+          "text": "Medjool Dates: AED 579k (14.4%) ahead on volume (AED 562k) and price (AED 271k).",
+          "reason_status": "fm_supplied"
+        },
+        {
+          "id": "DDF-1003",
+          "item": "Stuffed Dates Gift Tray 750g",
+          "text": "Stuffed Dates Gift Tray: AED 524k (15.3%) ahead from the one-off March corporate order.",
+          "reason_status": "fm_supplied"
+        },
+        {
+          "id": "DDF-5002",
+          "item": "Organic Quinoa 500g",
+          "text": "Organic Quinoa: AED 459k gross profit without a budget, at a 34.2% margin.",
+          "reason_status": "fm_supplied"
+        }
       ]
     },
     "ga": {
       "title": "G&A slightly over budget on one-off legal and audit fees",
       "overview": "G&A AED 158k (3.1%) over budget; two accounts are material.",
       "drivers": [
-        {"id": "610500", "item": "Professional & Legal Fees", "text": "Professional & Legal Fees: AED 94k (38.5%) over. One-off warehouse lease legal fees and a higher audit fee.", "reason_status": "fm_supplied"},
-        {"id": "611300", "item": "Marketing & Advertising", "text": "Marketing & Advertising: AED 68k (8.8%) under. Timing: the year-end campaign moved to November and December.", "reason_status": "fm_supplied"}
+        {
+          "id": "610500",
+          "item": "Professional & Legal Fees",
+          "text": "Professional & Legal Fees: AED 94k (38.5%) over. One-off warehouse lease legal fees and a higher audit fee.",
+          "reason_status": "fm_supplied"
+        },
+        {
+          "id": "611300",
+          "item": "Marketing & Advertising",
+          "text": "Marketing & Advertising: AED 68k (8.8%) under. Timing: the year-end campaign moved to November and December.",
+          "reason_status": "fm_supplied"
+        }
       ]
     },
     "payroll": {
       "title": "Payroll AED 114k under budget, led by Sales & Marketing",
-      "overview": "Largest move: Sales & Marketing AED 165k (3.0%) under budget, below the 5% threshold. Closing headcount 170 vs 173.",
+      "overview": "Payroll AED 114k under budget; closing headcount 170 vs 173.",
       "drivers": [
-        {"id": "CC-FIN", "item": "Finance", "text": "Finance: AED 117k (5.0%) under on one vacancy; the replacement joins on 1 December.", "reason_status": "fm_supplied"},
-        {"id": "CC-ADM", "item": "Administration & IT", "text": "Administration & IT: AED 86k (5.7%) over; a permanent IT specialist was hired in July for the ERP upgrade.", "reason_status": "fm_supplied"}
+        {
+          "id": "CC-FIN",
+          "item": "Finance",
+          "text": "Finance: AED 117k (5.0%) under on one vacancy; the replacement joins on 1 December.",
+          "reason_status": "fm_supplied"
+        },
+        {
+          "id": "CC-ADM",
+          "item": "Administration & IT",
+          "text": "Administration & IT: AED 86k (5.7%) over; a permanent IT specialist was hired in July for the ERP upgrade.",
+          "reason_status": "fm_supplied"
+        },
+        {
+          "id": "CC-SAL",
+          "item": "Sales & Marketing",
+          "text": "Sales & Marketing AED 165k (3.0%) under budget, below the 5% threshold: closing headcount 36 vs 38. Reason to be confirmed.",
+          "reason_status": "to_confirm"
+        }
       ]
     }
   },
@@ -59,10 +135,22 @@
     "sensitivity": "Bringing the 5% rice price increase forward to 1 December adds AED 152k, lifting the outlook to AED 8.72m."
   },
   "actions": [
-    {"id": "LEVER", "action": "Decide whether to bring the rice price increase forward to 1 December"},
-    {"id": "HEAD", "action": "Confirm the extra Administration & IT role and include it in the 2027 budget"},
-    {"id": "NEW:DDF-5002", "action": "Add Organic Quinoa to the 2027 budget and range plan"},
-    {"id": "DISC:DDF-5001", "action": "Release the remaining budget for the delisted pasta SKU"}
+    {
+      "id": "LEVER",
+      "action": "Decide whether to bring the rice price increase forward to 1 December"
+    },
+    {
+      "id": "HEAD",
+      "action": "Confirm the extra Administration & IT role and include it in the 2027 budget"
+    },
+    {
+      "id": "NEW:DDF-5002",
+      "action": "Add Organic Quinoa to the 2027 budget and range plan"
+    },
+    {
+      "id": "DISC:DDF-5001",
+      "action": "Release the remaining budget for the delisted pasta SKU"
+    }
   ],
   "intercompany_note": "Intercompany sales to Mirage Sips of AED 450k YTD; open receivable AED 167k.",
   "data_notes": [
@@ -70,5 +158,11 @@
     "Durum Pasta Penne 500g (DDF-5001): delisted in May; no sales forecast for November and December.",
     "Borderline: Khalas Dates 500g (DDF-1002) gross profit 5.28% and Finance payroll 5.01%; both material on unrounded values."
   ],
-  "open_questions": []
+  "open_questions": [
+    {
+      "id": "CC-SAL",
+      "item": "Sales & Marketing",
+      "question": "Sales & Marketing payroll is AED 165k under budget with two fewer staff than budget. Will the two vacancies be filled this year?"
+    }
+  ]
 }

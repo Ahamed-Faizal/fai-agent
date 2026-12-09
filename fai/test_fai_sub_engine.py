@@ -374,12 +374,30 @@ def _():
     assert "decision_not_in_rules" in rules(mutate(f))
 
 
-@case("CFO rule: large move below 5% (Sales & Marketing AED 165k) must be mentioned", "Challenging")
+@case("MIS review 9 Dec: the largest payroll move (Sales & Marketing AED 165k, 3.0%) needs its own commentary",
+      "Challenging")
 def _():
     def f(c):
-        c["sections"]["payroll"]["overview"] = "Payroll AED 114k (0.7%) under budget; closing headcount 170 vs 173."
-        c["sections"]["payroll"]["title"] = "Payroll AED 114k under budget"
-    assert "missing_large_move" in rules(mutate(f))
+        c["sections"]["payroll"]["drivers"] = [d for d in c["sections"]["payroll"]["drivers"] if d["id"] != "CC-SAL"]
+    errs = mutate(f)["errors"]
+    assert any(e["rule"] == "missing_driver" and "CC-SAL" in e["detail"] for e in errs), errs
+
+
+@case("MIS review 9 Dec: a bridge effect larger than the total needs the total (AED 2.28m vs AED 1.56m)",
+      "Challenging")
+def _():
+    def f(c):
+        c["executive_summary"]["key_messages"][1] = ("Gross margin 30.2% vs 32.4% budget: higher purchase costs "
+                                                     "reduced gross profit by AED 2.28m, mainly rice.")
+    assert "bridge_without_total" in rules(mutate(f))
+
+
+@case("A bridge effect quoted with its total passes", "Standard")
+def _():
+    def f(c):
+        c["executive_summary"]["key_messages"][1] = ("Gross profit AED 1.56m behind: purchase costs AED 2.28m "
+                                                     "higher, partly offset by volume.")
+    assert "bridge_without_total" not in rules(mutate(f))
 
 
 @case("House number style: 1,267,000 -> 1.27m; 968,000 -> 968k; 166,500 -> 167k", "Standard")

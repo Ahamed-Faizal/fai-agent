@@ -234,7 +234,7 @@ def working_capital_days(d: dict, period_to: int, days_ytd: int) -> dict:
         pay = -(_line(bs, col, "Trade payables") + _line(bs, col, "Intercompany payables"))
         inv = _line(bs, col, "Inventory")
         dso, dio, dpo = rec / rev * days, inv / cogs * days, pay / cogs * days
-        return {"dso": round(dso), "dio": round(dio), "dpo": round(dpo), "ccc": round(dso + dio - dpo),
+        return {"dso": round(dso), "dio": round(dio), "dpo": round(dpo), "ccc": round(dso) + round(dio) - round(dpo),  # from the rounded days so the table adds up (MIS review 9 Dec)
                 "days_in_period": days, "revenue": r2(rev), "cogs": r2(cogs)}
     op = calc(o, float(py["REVENUE"]), float(py["COGS"]), 365)
     cl = calc(c, p["revenue"], p["cogs"], days_ytd)
@@ -447,7 +447,7 @@ def consolidate(packages: list[dict], group_pnl: dict, short: dict) -> dict | No
         dso = L["Trade receivables"][col] / rv * n
         dio = L["Inventory"][col] / cg * n
         dpo = L["Trade payables"][col] / cg * n
-        return {"dso": round(dso), "dio": round(dio), "dpo": round(dpo), "ccc": round(dso + dio - dpo),
+        return {"dso": round(dso), "dio": round(dio), "dpo": round(dpo), "ccc": round(dso) + round(dio) - round(dpo),  # from the rounded days so the table adds up (MIS review 9 Dec)
                 "days_in_period": n, "revenue": r2(rv), "cogs": r2(cg)}
     o, c = days("open", rev_o, cogs_o, 365), days("close", rev, cogs, days_ytd)
     wc_ = {"basis": f"Group, after intercompany elimination: trade balances / YTD revenue or cost of sales x "

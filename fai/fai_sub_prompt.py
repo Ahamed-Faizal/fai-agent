@@ -199,12 +199,17 @@ def build_payload(res: dict, fm_reasons: dict | None = None) -> dict:
         cand = [(i, lab, v, sg) for i, lab, v, sg in rows if not v["material"] and abs(v["variance"]) > 50_000
                 and abs(v["variance"]) > floor]
         if cand:
+            # MIS review 9 Dec: the largest move gets full driver commentary in its section (e.g. Sales & Marketing
+            # payroll AED 165k favourable at 3.0%), not just a mention. It goes last, flagged below materiality.
             i, lab, v, sg = max(cand, key=lambda r: abs(r[2]["variance"]))
-            lnm.append({"area": area, "id": i, "item": lab, "variance_aed": amt(sg * v["variance"]),
-                        "variance_pct": pctv(sg * v["variance_pct"]) if v["variance_pct"] is not None else None,
-                        "direction": v["direction"], "why_not_material": "below the 5% threshold",
-                        "fm_reason": fm_reasons.get(i)})
-    payload["largest_moves_not_material"] = lnm
+            t = {"id": i, "label": lab, **{f: v[f] for f in ("actual", "budget", "variance", "variance_pct",
+                                                             "direction", "position", "unbudgeted")}}
+            area_key = {"revenue": "revenue", "gross_profit": "gross_profit", "ga": "ga", "payroll": "payroll"}[area]
+            drv = (sku_driver(t, "revenue" if area == "revenue" else "gp") if area in ("revenue", "gross_profit")
+                   else ga_driver(t) if area == "ga" else pay_driver(t))
+            drv["below_materiality"] = True
+            payload["drivers"][area_key]["top"].append(drv)
+    payload["largest_moves_not_material"] = lnm      # kept empty for older checkers: such moves are drivers now
     return tidy_keys(payload)
 
 

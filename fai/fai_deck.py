@@ -419,16 +419,49 @@ def tone(good):
 
 def mini_tile(d: "Deck", s, x, y, w, h, t, name):
     d.box(s, x, y, w, h, fill=LIGHT, name=name)
-    d.text(s, x + Inches(0.12), y + Inches(0.06), w - Inches(0.2), Inches(0.26), t["lab"].upper(), size=9.5, bold=True,
+    d.text(s, x + Inches(0.12), y + Inches(0.06), w - Inches(0.2), Inches(0.26), t["lab"].upper(), size=9, bold=True,
            color=GREY)
-    d.text(s, x + Inches(0.12), y + Inches(0.28), w - Inches(0.2), Inches(0.4), t["val"], size=18, bold=True,
+    d.text(s, x + Inches(0.12), y + Inches(0.28), w - Inches(0.2), Inches(0.4), t["val"], size=17, bold=True,
            color=NAVY)
-    d.text(s, x + Inches(0.12), y + Inches(0.66), w - Inches(0.2), Inches(0.3), t["delta"], size=11, bold=True,
+    d.text(s, x + Inches(0.12), y + Inches(0.66), w - Inches(0.2), Inches(0.3), t["delta"], size=10, bold=True,
            color=tone(t["good"]))
 
 
 def panel_title(d, s, x, y, w, txt):
     d.text(s, x, y, w, Inches(0.32), txt, size=12, bold=True, color=TEAL)
+
+
+def bs_appendix(d: "Deck", v: dict, short: str):
+    """Balance sheet and cash flow tables: appendix (MIS review 9 Dec)."""
+    raw = v["raw"]
+    cf = raw["cash_flow"]
+    s = d.slide(f"Appendix · Balance sheet & cash flow | {short}", v["head"]["cash"],
+                notes="Indirect method: operating profit adjusted for non-cash items and working-capital movements. "
+                      "Every line reconciles to the balance sheet (check BS-12).")
+    panel_title(d, s, Inches(0.5), Inches(1.45), Inches(6), "BALANCE SHEET, AED M")
+    rows = [["", v["open_lbl"], v["close_lbl"], "Movement"]]
+    bold, cc = [], {}
+    for r in v["bs_rows"]:
+        if r["kind"] == "sec":
+            continue
+        rows.append([r["label"], r["open"], r["close"], r["mv"]])
+        if r["kind"] in ("tot",):
+            bold.append(len(rows) - 1)
+        if r["kind"] == "memo":
+            for ci in range(4):
+                cc[(len(rows) - 1, ci)] = GREY
+    d.table(s, Inches(0.5), Inches(1.8), Inches(6.1), rows, [2.6, 1.15, 1.15, 1.1], size=11, bold_rows=tuple(bold),
+            color_cells=cc, row_h=0.295, name="Balance sheet table")
+    panel_title(d, s, Inches(6.95), Inches(1.45), Inches(6), "CASH FLOW YTD, AED M")
+    rows = [["", f"YTD {v['close_lbl'][-8:]}"]]
+    bold = []
+    for r in v["cf_rows"]:
+        rows.append([r["label"], r["amt"]])
+        if r["kind"] == "tot":
+            bold.append(len(rows) - 1)
+    d.table(s, Inches(6.95), Inches(1.8), Inches(5.88), rows, [4.3, 1.4], size=11, bold_rows=tuple(bold),
+            row_h=0.275, name="Cash flow table")
+
 
 
 def bs_slides(d: "Deck", v: dict, short: str):
@@ -481,34 +514,6 @@ def bs_slides(d: "Deck", v: dict, short: str):
     d.text(s, Inches(9.0), Inches(6.62), Inches(3.83), Inches(0.35),
            f"Cash from operations {cf['cash_conversion_pct']:.0f}% of operating profit", size=10, color=GREY)
 
-    # ---- B. balance sheet and cash flow
-    s = d.slide(f"Balance sheet & cash flow | {short}", v["head"]["cash"],
-                notes="Indirect method: operating profit adjusted for non-cash items and working-capital movements. "
-                      "Every line reconciles to the balance sheet (check BS-12).")
-    panel_title(d, s, Inches(0.5), Inches(1.45), Inches(6), "BALANCE SHEET, AED M")
-    rows = [["", v["open_lbl"], v["close_lbl"], "Movement"]]
-    bold, cc = [], {}
-    for r in v["bs_rows"]:
-        if r["kind"] == "sec":
-            continue
-        rows.append([r["label"], r["open"], r["close"], r["mv"]])
-        if r["kind"] in ("tot",):
-            bold.append(len(rows) - 1)
-        if r["kind"] == "memo":
-            for ci in range(4):
-                cc[(len(rows) - 1, ci)] = GREY
-    d.table(s, Inches(0.5), Inches(1.8), Inches(6.1), rows, [2.6, 1.15, 1.15, 1.1], size=11, bold_rows=tuple(bold),
-            color_cells=cc, row_h=0.295, name="Balance sheet table")
-    panel_title(d, s, Inches(6.95), Inches(1.45), Inches(6), "CASH FLOW YTD, AED M")
-    rows = [["", f"YTD {v['close_lbl'][-8:]}"]]
-    bold = []
-    for r in v["cf_rows"]:
-        rows.append([r["label"], r["amt"]])
-        if r["kind"] == "tot":
-            bold.append(len(rows) - 1)
-    d.table(s, Inches(6.95), Inches(1.8), Inches(5.88), rows, [4.3, 1.4], size=11, bold_rows=tuple(bold),
-            row_h=0.275, name="Cash flow table")
-
     # ---- C. receivables and payables
     s = d.slide(f"Receivables & payables | {short}", v["head"]["ledgers"],
                 notes="Ageing by invoice date. Customer credit terms shown so overdue amounts can be judged. "
@@ -539,10 +544,9 @@ def bs_slides(d: "Deck", v: dict, short: str):
            f"{raw['payables']['top5_share_pct']:.0f}% of balances."]
     d.bullets(s, Inches(9.6), Inches(1.95), Inches(3.1), Inches(4.8), pts, size=13, space=8, name="Ledger notes")
 
-    # ---- D. stock near expiry and headcount
-    s = d.slide(f"Stock near expiry & people | {short}", v["head"]["stock_people"],
-                notes=v["notes"]["expiry_method"])
-    panel_title(d, s, Inches(0.5), Inches(1.4), Inches(7.6), "STOCK WITHIN 90 DAYS OF EXPIRY, AED K")
+    # ---- D. stock near expiry (headcount by nationality now sits with payroll on the opex slide)
+    s = d.slide(f"Stock near expiry | {short}", v["head"]["stock"], notes=v["notes"]["expiry_method"])
+    panel_title(d, s, Inches(0.5), Inches(1.45), Inches(9), "STOCK WITHIN 90 DAYS OF EXPIRY, AED K")
     rows = [["Product", "Expiry", "Days left", "Value", "Days of sales", "At risk"]]
     cc = {}
     for r in v["exp_rows"]:
@@ -552,25 +556,14 @@ def bs_slides(d: "Deck", v: dict, short: str):
     ex = raw["near_expiry"]
     rows.append([f"Total ({ex['batches']} batches)", "", "", f"{ex['total'] / 1e3:,.0f}", "",
                  f"{ex['at_risk_total'] / 1e3:,.0f}"])
-    long_names = max(len(r[0]) for r in rows) > 28
-    d.table(s, Inches(0.5), Inches(1.75), Inches(7.6), rows,
-            [3.7, 1.25, 0.8, 0.75, 1.0, 0.75] if long_names else [2.6, 1.3, 0.9, 0.9, 1.1, 0.9],
-            size=11 if long_names else 12, bold_rows=(len(rows) - 1,), color_cells=cc, row_h=0.36,
-            name="Near-expiry table")
-    d.box(s, Inches(0.5), Inches(1.95 + 0.36 * len(rows)), Inches(7.6), Inches(0.85), fill=LIGHT, name="Method box")
-    d.text(s, Inches(0.65), Inches(2.02 + 0.36 * len(rows)), Inches(7.3), Inches(0.75), [
-        [("How 'at risk' is calculated: ", {"bold": True}), (v["notes"]["expiry_method"], {})]], size=12, color=INK)
-    panel_title(d, s, Inches(8.45), Inches(1.4), Inches(4.4), f"HEADCOUNT BY NATIONALITY, {v['close_lbl'].upper()}")
-    rows = [["Department", "Emirati", "Expat", "Total", "Emirati %"]]
-    for r in v["hc_rows"]:
-        rows.append([r["dept"], str(r["em"]), str(r["ex"]), str(r["tot"]), r["pct"]])
-    d.table(s, Inches(8.45), Inches(1.75), Inches(4.38), rows, [2.1, 0.8, 0.7, 0.7, 0.95], size=11,
-            bold_rows=(len(rows) - 1,), row_h=0.34, name="Headcount table")
-    hc = raw["headcount"]
-    d.bars(s, Inches(8.45), Inches(1.95 + 0.34 * len(rows)), Inches(4.38), Inches(1.7), ["Emirati", "Expatriate"],
-           [("Headcount", [hc["emirati"], hc["expatriate"]])], [TEAL], horizontal=True, fmt="0", legend=False,
-           name="Headcount chart", gap=40, size=11)
-
+    d.table(s, Inches(0.5), Inches(1.8), Inches(8.6), rows, [3.9, 1.4, 1.0, 0.9, 1.2, 0.9], size=13,
+            bold_rows=(len(rows) - 1,), color_cells=cc, row_h=0.42, name="Near-expiry table")
+    d.box(s, Inches(9.4), Inches(1.45), Inches(3.43), Inches(5.4), fill=LIGHT, name="Method box")
+    d.text(s, Inches(9.6), Inches(1.55), Inches(3.1), Inches(0.35), "HOW TO READ IT", size=12, bold=True, color=TEAL)
+    d.bullets(s, Inches(9.6), Inches(1.95), Inches(3.1), Inches(4.8),
+              [v["notes"]["expiry"], "At risk: batch value not sold before its expiry date at the year-to-date "
+               "daily sales rate, oldest batch sold first.", "Days of sales: how long the batch lasts at that rate."],
+              size=13, space=8, name="Expiry notes")
 
 def actions_slide(d: Deck, kicker, title, decisions):
     s = d.slide(kicker, title, notes="How these are chosen: FAI selects decisions by fixed rules (management levers "
@@ -637,9 +630,9 @@ def sub_deck(pkg: dict, com: dict, out: Path):
               name=f"KPI {lab}")
     top = Inches(3.75)
     if bsv:   # financial position strip (balance sheet actuals at the period end)
-        mw = Inches(2.3)
-        for i, t in enumerate(bsv["tiles"]):
-            mini_tile(d, s, Inches(0.5) + i * (mw + Inches(0.2075)), Inches(3.45), mw, Inches(1.0), t,
+        mw = Inches(1.93)
+        for i, t in enumerate(bsv["tiles"] + [bsv["people_tile"]]):
+            mini_tile(d, s, Inches(0.5) + i * (mw + Inches(0.15)), Inches(3.45), mw, Inches(1.0), t,
                       name=f"Position {t['lab']}")
         top = Inches(4.62)
     d.text(s, Inches(0.5), top, Inches(6), Inches(0.35), "KEY MESSAGES", size=12, bold=True, color=TEAL)
@@ -824,21 +817,29 @@ def sub_deck(pkg: dict, com: dict, out: Path):
     d.bullets(s, Inches(0.5), Inches(5.0), Inches(6.0), Inches(1.9), [t["text"] for t in secs["ga"]["drivers"]][:3],
               size=13, space=4, name="G&A drivers")
     pay = sorted(pkg["payroll_by_dept"], key=lambda x: -abs(x["variance"]))
-    rows = [["Department", "HC act", "HC bud", "Cost act", "Cost bud", "Variance"]]
+    hcn = {x["cost_center"]: x for x in (pkg.get("balance_sheet") or {}).get("headcount", {}).get("by_department", [])}
+    em = bool(hcn)     # MIS review 9 Dec: headcount by nationality sits with payroll
+    rows = [["Department", "HC act", "HC bud"] + (["Emirati"] if em else []) + ["Cost act", "Cost bud", "Variance"]]
     cc = {}
+    vc = len(rows[0]) - 1
     for x in pay:
-        rows.append([x["department"], str(x["headcount_closing"]["actual"]), str(x["headcount_closing"]["budget"]),
-                     k(-x["actual"]), k(-x["budget"]), k(-x["variance"])])
-        cc[(len(rows) - 1, 5)] = col(-x["variance"])
-    rows.append(["Total", str(p["headcount_closing"]["actual"]), str(p["headcount_closing"]["budget"]),
-                 k(-p["payroll"]["actual"]), k(-p["payroll"]["budget"]), k(-p["payroll"]["variance"])])
-    cc[(len(rows) - 1, 5)] = col(-p["payroll"]["variance"])
+        rows.append([x["department"], str(x["headcount_closing"]["actual"]), str(x["headcount_closing"]["budget"])]
+                    + ([str(hcn.get(x["cost_center"], {}).get("emirati", "–"))] if em else [])
+                    + [k(-x["actual"]), k(-x["budget"]), k(-x["variance"])])
+        cc[(len(rows) - 1, vc)] = col(-x["variance"])
+    hct = (pkg.get("balance_sheet") or {}).get("headcount", {})
+    rows.append(["Total", str(p["headcount_closing"]["actual"]), str(p["headcount_closing"]["budget"])]
+                + ([f"{hct['emirati']} ({hct['emirati_pct']:.1f}%)"] if em else [])
+                + [k(-p["payroll"]["actual"]), k(-p["payroll"]["budget"]), k(-p["payroll"]["variance"])])
+    cc[(len(rows) - 1, vc)] = col(-p["payroll"]["variance"])
     d.text(s, Inches(6.83), Inches(1.45), Inches(6), Inches(0.35), "PAYROLL & HEADCOUNT – YTD, AED K", size=12,
            bold=True, color=TEAL)
-    d.table(s, Inches(6.83), Inches(1.8), Inches(6.0), rows, [2.3, 0.8, 0.8, 1.0, 1.0, 1.0], size=12,
-            bold_rows=(len(rows) - 1,), color_cells=cc, row_h=0.38, name="Payroll table")
-    d.bullets(s, Inches(6.83), Inches(1.9 + 0.38 * len(rows)), Inches(6.0), Inches(2.0),
-              [secs["payroll"]["overview"]] + [t["text"] for t in secs["payroll"]["drivers"]][:2], size=13, space=4,
+    d.table(s, Inches(6.83), Inches(1.8), Inches(6.0), rows,
+            [2.1, 0.65, 0.65, 1.05, 0.85, 0.85, 0.85] if em else [2.3, 0.8, 0.8, 1.0, 1.0, 1.0], size=11 if em else 12,
+            bold_rows=(len(rows) - 1,), color_cells=cc, row_h=0.34 if em else 0.38, name="Payroll table")
+    rh = 0.34 if em else 0.38
+    d.bullets(s, Inches(6.83), Inches(1.9 + rh * len(rows)), Inches(6.0), Inches(6.95 - 1.9 - rh * len(rows)),
+              [secs["payroll"]["overview"]] + [t["text"] for t in secs["payroll"]["drivers"]][:3], size=12, space=3,
               name="Payroll drivers")
 
     # 9a-9d balance sheet, cash flow, working capital (actuals only)
@@ -902,6 +903,8 @@ def sub_deck(pkg: dict, com: dict, out: Path):
         gt.table.cell(r, 0).text_frame.paragraphs[0].alignment = PP_ALIGN.CENTER
         gt.table.cell(r, 1).text_frame.paragraphs[0].alignment = PP_ALIGN.LEFT
     d.text(s, Inches(0.5), Inches(1.6 + 0.38 * len(rows)), Inches(12), Inches(0.3), "AED k", size=10, color=GREY)
+    if bsv:
+        bs_appendix(d, bsv, short)
     d.save(out)
     return d.n
 
@@ -940,9 +943,9 @@ def group_deck(cons: dict, com: dict, rev1: dict, out: Path):
               f"{sm(ol['le_vs_budget'])} ({sp_(ol['le_vs_budget_pct'])})", ol["le_vs_budget"], name="KPI outlook")
     top = Inches(3.75)
     if bsv:
-        mw = Inches(2.3)
-        for i, t in enumerate(bsv["tiles"]):
-            mini_tile(d, s, Inches(0.5) + i * (mw + Inches(0.2075)), Inches(3.45), mw, Inches(1.0), t,
+        mw = Inches(1.93)
+        for i, t in enumerate(bsv["tiles"] + [bsv["people_tile"]]):
+            mini_tile(d, s, Inches(0.5) + i * (mw + Inches(0.15)), Inches(3.45), mw, Inches(1.0), t,
                       name=f"Position {t['lab']}")
         top = Inches(4.62)
     d.text(s, Inches(0.5), top, Inches(6), Inches(0.35), "KEY MESSAGES", size=12, bold=True, color=TEAL)
@@ -1081,19 +1084,28 @@ def group_deck(cons: dict, com: dict, rev1: dict, out: Path):
            bold=True, color=TEAL)
     d.variance_bars(s, Inches(0.5), Inches(1.8), Inches(6.2), Inches(3.5), [x["name"] for x in ga],
                     [x["variance"] / 1e3 for x in ga], name="Group G&A variance", size=11)
-    rows = [["Payroll by entity", "HC act", "HC bud", "Cost AED k", "Variance"]]
+    ghc = {int(x["cost_center"]): x for x in ((cons.get("balance_sheet") or {}).get("headcount") or {})
+           .get("by_department", [])}
+    em = bool(ghc)
+    rows = [["Payroll by entity", "HC act", "HC bud"] + (["Emirati"] if em else []) + ["Cost AED k", "Variance"]]
     cc = {}
+    vc = len(rows[0]) - 1
     for x in cons["payroll_by_entity"]:
-        rows.append([x["entity_name"], str(x["closing_headcount"]["actual"]), str(x["closing_headcount"]["budget"]),
-                     k(x["actual"]), k(x["variance"])])
-        cc[(len(rows) - 1, 4)] = col(x["variance"])
+        e = ghc.get(int(x["entity"]))
+        rows.append([x["entity_name"], str(x["closing_headcount"]["actual"]), str(x["closing_headcount"]["budget"])]
+                    + ([f"{e['emirati']} ({e['emirati'] / e['total'] * 100:.0f}%)" if e else "–"] if em else [])
+                    + [k(x["actual"]), k(x["variance"])])
+        cc[(len(rows) - 1, vc)] = col(x["variance"])
     gp_ = G["payroll"]
+    hct = (cons.get("balance_sheet") or {}).get("headcount") or {}
     rows.append(["Group", str(sum(x["closing_headcount"]["actual"] for x in cons["payroll_by_entity"])),
-                 str(sum(x["closing_headcount"]["budget"] for x in cons["payroll_by_entity"])), k(gp_["actual"]),
-                 k(gp_["variance"])])
-    cc[(len(rows) - 1, 4)] = col(gp_["variance"])
-    d.table(s, Inches(7.0), Inches(1.8), Inches(5.83), rows, [2.2, 0.8, 0.8, 1.1, 1.0], size=13, color_cells=cc,
-            bold_rows=(len(rows) - 1,), row_h=0.45, name="Payroll by entity")
+                 str(sum(x["closing_headcount"]["budget"] for x in cons["payroll_by_entity"]))]
+                + ([f"{hct['emirati']} ({hct['emirati_pct']:.1f}%)"] if em else [])
+                + [k(gp_["actual"]), k(gp_["variance"])])
+    cc[(len(rows) - 1, vc)] = col(gp_["variance"])
+    d.table(s, Inches(7.0), Inches(1.8), Inches(5.83), rows,
+            [1.9, 0.7, 0.7, 1.1, 1.0, 0.9] if em else [2.2, 0.8, 0.8, 1.1, 1.0], size=12 if em else 13,
+            color_cells=cc, bold_rows=(len(rows) - 1,), row_h=0.45, name="Payroll by entity")
     d.box(s, Inches(0.5), Inches(5.55), Inches(12.33), Inches(1.3), fill=LIGHT, name="Costs takeaway")
     d.text(s, Inches(0.7), Inches(5.6), Inches(12.0), Inches(1.2), com["sections"]["costs"], size=14,
            anchor=MSO_ANCHOR.MIDDLE)
@@ -1135,6 +1147,8 @@ def group_deck(cons: dict, com: dict, rev1: dict, out: Path):
     d.box(s, Inches(7.0), Inches(5.15), Inches(5.83), Inches(1.7), fill=LIGHT, name="Review takeaway")
     d.text(s, Inches(7.2), Inches(5.2), Inches(5.5), Inches(1.6), com["sections"]["review"], size=14,
            anchor=MSO_ANCHOR.MIDDLE)
+    if bsv:
+        bs_appendix(d, bsv, "Group")
     d.save(out)
     return d.n
 

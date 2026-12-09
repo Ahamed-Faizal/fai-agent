@@ -146,7 +146,7 @@ TEMPLATE = r"""<!DOCTYPE html>
 <header>
  <div><div class="brand">MIS report · {{ h.parent }}</div><h1>{{ h.company_name }}</h1>
   <div class="note">Year to date {{ period_label }} · Actual vs budget ({{ h.budget_version.split(' ')[0] }}) · AED</div></div>
- <div class="meta"><span class="status">{{ status_label }}</span><br>Version {{ h.report_version }} · Run {{ h.run_id[:8] }}</div>
+ <div class="meta"><span class="status">{{ status_label }}</span><br>Version {{ h.report_version }}</div>
 </header>
 
 <div class="kicker">1 · Summary</div>
@@ -154,8 +154,8 @@ TEMPLATE = r"""<!DOCTYPE html>
 <div class="tiles">{% for t in kpis %}<div class="tile"><div class="lab">{{ t.lab }}</div><div class="val">{{ t.val }}</div>
  <div class="var {{ t.cls }}">{{ t.arrow }} {{ t.var }}</div><div class="sub">{{ t.sub }}</div></div>{% endfor %}</div>
 <p class="note" style="margin:-4px 0 8px"><b>Materiality:</b> variances above 5% and above AED 50k are commented on (both conditions, unrounded). Status dots compare YTD actual with budget.</p>
-{% if bsv %}<div class="subhead">Financial position at {{ bsv.close_lbl }} (actuals; change since {{ bsv.open_lbl }})</div>
-<div class="tiles five">{% for t in bsv.tiles %}<div class="tile"><div class="lab">{{ t.lab }}</div><div class="val">{{ t.val }}</div>
+{% if bsv %}<div class="subhead">Financial position and people at {{ bsv.close_lbl }} (actuals; change since {{ bsv.open_lbl }})</div>
+<div class="tiles six">{% for t in bsv.tiles + [bsv.people_tile] %}<div class="tile"><div class="lab">{{ t.lab }}</div><div class="val">{{ t.val }}</div>
  <div class="var {{ t.cls }}">{{ t.delta }}</div><div class="sub">{{ t.sub }}</div></div>{% endfor %}</div>{% endif %}
 <div class="two">
  <div><b>Key messages</b><ul>{% for m in c.executive_summary.key_messages %}<li>{{ m }}</li>{% endfor %}</ul></div>
@@ -203,6 +203,7 @@ TEMPLATE = r"""<!DOCTYPE html>
  <div class="box"><b>Revenue – top {{ c.sections.revenue.drivers|length }} drivers</b><ul>{% for d in c.sections.revenue.drivers %}<li>{{ d.text }}</li>{% endfor %}</ul></div>
  <div class="box"><b>{{ c.sections.gross_profit.title }}</b><ul>{% for d in c.sections.gross_profit.drivers %}<li>{{ d.text }}</li>{% endfor %}</ul></div>
 </div>
+{% if c.intercompany_note %}<p class="note"><b>Intercompany:</b> {{ c.intercompany_note }}</p>{% endif %}
 
 <div class="kicker pb">4 · Operating costs and headcount</div>
 <h2>{{ c.sections.payroll.title }}</h2>
@@ -216,16 +217,19 @@ TEMPLATE = r"""<!DOCTYPE html>
   <tr class="tot"><td>Total</td><td>{{ pay_tot.close }}</td><td>{{ pay_tot.act }}</td><td>{{ pay_tot.bud }}</td><td class="{{ pay_tot.cls }}">{{ pay_tot.var }}</td></tr></table>
   <ul>{% for d in c.sections.payroll.drivers %}<li>{{ d.text }}</li>{% endfor %}</ul></div>
 </div>
-<p class="note">G&amp;A: material and largest accounts shown; full list in the appendix. HC = closing headcount actual / budget. {{ c.intercompany_note }}</p>
+<p class="note">G&amp;A: material and largest accounts shown; full list in the appendix. HC = closing headcount actual / budget.</p>
+{% if bsv %}[[BS_HC]]{% endif %}
 
 {% if bsv %}
-<div class="kicker pb">5 · Financial position and cash flow (actuals)</div>
-<h2>{{ bsv.head.position }}</h2>
-[[BS_A]]<div class="kicker pb">6 · Receivables, payables, stock and people</div>
+<div class="kicker pb">5 · Receivables, payables and stock</div>
 <h2>{{ bsv.head.ledgers }}</h2>
 [[BS_B]]{% endif %}
 
-<div class="kicker pb">Appendix</div>
+{% if bsv %}
+<div class="kicker pb">Appendix A · Financial position and cash flow (actuals)</div>
+<h2>{{ bsv.head.position }}</h2>
+[[BS_A]]{% endif %}
+<div class="kicker pb">Appendix{{ ' B' if bsv else '' }}</div>
 <h2>Material lines, assumptions and checks</h2>
 {% for a in appendix %}
 <b>{{ a.title }} ({{ a.rows|length }} of {{ a.lines }} lines material)</b>
@@ -275,19 +279,23 @@ BS_B = r"""{% for title, rows, note, who in [('Top 5 customers – ageing by inv
   <table><tr><th>Product</th><th>Expiry</th><th>Days left</th><th>Value</th><th>Days of sales</th><th>At risk</th></tr>
   {% for r in bsv.exp_rows %}<tr><td class="l" style="white-space:nowrap">{{ r.name }}</td><td>{{ r.expiry }}</td><td>{{ r.days_left }}</td><td>{{ r.value }}</td><td>{{ r.days_sales }}</td><td class="{{ 'adv' if r.flag else '' }}">{{ r.risk }}</td></tr>{% endfor %}</table>
   <p class="note">{{ bsv.notes.expiry }} {{ bsv.notes.expiry_method }}</p></div>
- <div><div class="subhead">Headcount by nationality at {{ bsv.close_lbl }}</div>
-  <table style="width:62%"><tr><th>{{ 'Company' if bsv.raw.ic_elimination else 'Department' }}</th><th>Emirati</th><th>Expatriate</th><th>Total</th><th>Emirati %</th></tr>
-  {% for r in bsv.hc_rows %}<tr class="{{ r.kind or '' }}"><td class="l" style="white-space:nowrap">{{ r.dept }}</td><td>{{ r.em }}</td><td>{{ r.ex }}</td><td>{{ r.tot }}</td><td>{{ r.pct }}</td></tr>{% endfor %}</table></div>
+
 </div>
 """
+BS_HC = r"""<div class="subhead">Headcount by nationality at {{ bsv.close_lbl }}</div>
+  <table style="width:62%"><tr><th>{{ 'Company' if bsv.raw.ic_elimination else 'Department' }}</th><th>Emirati</th><th>Expatriate</th><th>Total</th><th>Emirati %</th></tr>
+  {% for r in bsv.hc_rows %}<tr class="{{ r.kind or '' }}"><td class="l" style="white-space:nowrap">{{ r.dept }}</td><td>{{ r.em }}</td><td>{{ r.ex }}</td><td>{{ r.tot }}</td><td>{{ r.pct }}</td></tr>{% endfor %}</table>"""
 BS_CSS = r""" .tiles.five { grid-template-columns: repeat(5, 1fr); gap: 8px; }
- .tiles.five .val { font-size: 13.5pt; }
+ .tiles.six { grid-template-columns: repeat(6, 1fr); gap: 7px; }
+ .tiles.five .val, .tiles.six .val { font-size: 13pt; }
+ .tiles.six .var, .tiles.six .sub { font-size: 8pt; }
  .tiles.five .var { font-size: 9pt; }
  .subhead { font-size: 9pt; font-weight: 700; color: #0E7C86; text-transform: uppercase; letter-spacing: .4px; margin: 6px 0 0; }
  tr.sec td { font-weight: 700; color: #1F3864; border-bottom: 1px solid #c9d0dc; padding-top: 6px; }
  tr.memo td { color: #5b6475; font-style: italic; }
 """
-TEMPLATE = TEMPLATE.replace("[[BS_A]]", BS_A).replace("[[BS_B]]", BS_B).replace("[[BS_CSS]]", BS_CSS)
+TEMPLATE = (TEMPLATE.replace("[[BS_A]]", BS_A).replace("[[BS_B]]", BS_B).replace("[[BS_HC]]", BS_HC)
+            .replace("[[BS_CSS]]", BS_CSS))
 
 
 def build(res: dict, com: dict, check: dict, backtest: dict | None = None) -> str:

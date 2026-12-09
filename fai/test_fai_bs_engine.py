@@ -146,8 +146,9 @@ def _():
     assert w["close"]["dio"] == round(lines["Inventory"]["close"] / p["cogs"]["actual"] * 304)
     assert w["open"]["dso"] == round(lines["Trade receivables"]["open"] / 105_900_000 * 365 +
                                      lines["Intercompany receivables"]["open"] / 105_900_000 * 365)
-    assert w["close"]["ccc"] == w["close"]["dso"] + w["close"]["dio"] - w["close"]["dpo"] or \
-        abs(w["close"]["ccc"] - (w["close"]["dso"] + w["close"]["dio"] - w["close"]["dpo"])) <= 1
+    # MIS review 9 Dec: the cycle is built from the rounded days so the table adds up (50 + 68 - 50 = 68)
+    assert w["close"]["ccc"] == w["close"]["dso"] + w["close"]["dio"] - w["close"]["dpo"] == 68
+    assert w["open"]["ccc"] == w["open"]["dso"] + w["open"]["dio"] - w["open"]["dpo"]
 
 
 @case("Top 5 receivables and payables exclude the 'Other ...' bucket and add up their ageing", "Standard")
@@ -235,10 +236,15 @@ def _():
     com = P.sub_commentary(prep, demo=P.demo_commentary(1100, 1))
     files = P.render_sub(P.submit(prep, com["commentary"]), out, pdf=False)
     html = Path(files["mis_html"]).read_text()
-    assert "Financial position at" in html and "Top 5 customers" in html and "Cash flow YTD" in html
+    assert "Financial position and people at" in html and "Top 5 customers" in html and "Cash flow YTD" in html
+    assert "Run " not in html and "Emiratisation" in html
+    assert html.index("Headcount by nationality") < html.index("5 · Receivables")      # with payroll (page 4)
+    assert html.index("Appendix A · Financial position") > html.index("5 · Receivables")
+    assert html.index("Intercompany:") < html.index("4 · Operating costs")             # with revenue (page 3)
     titles = [sh.text_frame.text for sl in Presentation(files["brm_pptx"]).slides for sh in sl.shapes
               if sh.name == "Kicker"]
-    for k in ("FINANCIAL POSITION", "BALANCE SHEET & CASH FLOW", "RECEIVABLES & PAYABLES", "STOCK NEAR EXPIRY"):
+    for k in ("FINANCIAL POSITION", "APPENDIX · BALANCE SHEET & CASH FLOW", "RECEIVABLES & PAYABLES",
+              "STOCK NEAR EXPIRY"):
         assert any(t.startswith(k) for t in titles), (k, titles)
     gcom = P.group_commentary(CONS, demo=P.demo_commentary(None))
     gfiles = P.render_group(CONS, gcom["commentary"], gcom.get("check", {}), _rev, _emails, out, pdf=False)

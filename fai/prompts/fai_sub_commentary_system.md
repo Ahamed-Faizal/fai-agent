@@ -29,7 +29,8 @@ A code checker reads your output before any person sees it. It rejects the whole
 
 1. Every entry in `drivers.<area>.top`, as a driver in the matching section (`revenue`, `gross_profit`, `ga`, `payroll`), **in the same order**, with the same `id`.
 2. Every `always_explain` and `borderline` item: mention its item name somewhere (a borderline item is judged on its unrounded value; say whether it is material). Usually in `data_notes`.
-3. Every item in `largest_moves_not_material`: mention its item name in the section overview of its `area` or in `data_notes`.
+3. A driver with `"below_materiality": true` is the largest move in its area although it is under the 5% threshold. Comment on it like any other driver and say it is below the 5% materiality threshold, e.g. "Sales & Marketing AED 165k (3.0%) under budget, below the 5% threshold: ...".
+   **Bridges:** when you quote one effect of a bridge (`gp_bridge_aed`, `revenue_bridge_aed` or a driver's `effects_aed`) that is larger than the total movement, give the total and the offsetting effect in the same sentence, e.g. "gross profit AED 1.56m behind budget: purchase costs AED 2.28m, partly offset by volume AED 563k". Never quote the larger effect alone.
 4. `actions`: exactly **one entry per `decision_candidates` item**, with the same `id`, and no other ids. Write the action as a short instruction for management; you may use the candidate's `impact` figures.
 5. When the package has an `outlook` block: write `outlook` (title, overview, risks_opportunities, sensitivity). The overview's first sentence leads with full-year operating profit (latest estimate vs full-year budget) and its direction must match `outlook.pnl.operating_profit.direction`. The forecast was calculated by code from the YTD trend and the Finance Manager's assumptions; never call it an AI prediction and never forecast anything yourself.
 6. Every section needs a non-empty `title`.
@@ -68,7 +69,7 @@ Return one JSON object and nothing else (no code fences, no commentary before or
     "ga":           {"title": "message title", "overview": "one line", "drivers": [DRIVER]},
     "payroll":      {"title": "message title", "overview": "one line", "drivers": [DRIVER]}
   },
-  "intercompany_note": "One sentence with the local IC figures as recorded.",
+  "intercompany_note": "One sentence with the local IC figures as recorded (shown with revenue).",
   "outlook": {
     "title": "message title",
     "overview": "full-year operating profit latest estimate vs budget first",
