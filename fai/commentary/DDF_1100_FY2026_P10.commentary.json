@@ -118,8 +118,8 @@
         {
           "id": "CC-SAL",
           "item": "Sales & Marketing",
-          "text": "Sales & Marketing AED 165k (3.0%) under budget, below the 5% threshold: closing headcount 36 vs 38. Reason to be confirmed.",
-          "reason_status": "to_confirm"
+          "text": "Sales & Marketing AED 165k (3.0%) under budget, below the 5% threshold: two budgeted roles not hired; hiring moved to 2027.",
+          "reason_status": "fm_supplied"
         }
       ]
     }
@@ -158,11 +158,5 @@
     "Durum Pasta Penne 500g (DDF-5001): delisted in May; no sales forecast for November and December.",
     "Borderline: Khalas Dates 500g (DDF-1002) gross profit 5.28% and Finance payroll 5.01%; both material on unrounded values."
   ],
-  "open_questions": [
-    {
-      "id": "CC-SAL",
-      "item": "Sales & Marketing",
-      "question": "Sales & Marketing payroll is AED 165k under budget with two fewer staff than budget. Will the two vacancies be filled this year?"
-    }
-  ]
+  "open_questions": []
 }
