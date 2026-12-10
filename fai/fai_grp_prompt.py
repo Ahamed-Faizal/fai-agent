@@ -64,7 +64,8 @@ def build_payload(cons: dict) -> dict:
         "drivers": {area: [{"entity": d["entity_name"], "id": d["id"], "item": d["item"],
                             "variance_m": m(d["variance"]), "variance_k": k(d["variance"]),
                             "variance_pct": pct(d["variance_pct"]), "direction": d["direction"],
-                            "status": d["status"]} for d in cons["drivers"][area]]
+                            "status": d["status"], "fm_reason": d.get("fm_reason"),
+                            "subsidiary_commentary": d.get("subsidiary_commentary")} for d in cons["drivers"][area]]
                     for area in ("revenue", "gross_profit")},
         "ga_by_group_account": [{"group_account": x["group_account"], "name": x["name"],
                                  "actual_k": k(x["actual"]), "budget_k": k(x["budget"]),

@@ -442,6 +442,22 @@ def _():
         c["sections"]["gross_profit"]["drivers"][2]["text"] = "Medjool Dates Premium 1kg AED 579k adverse: volume."
     assert "direction_contradiction" in rules(mutate(f))
 
+@case("MIS review 10 Dec: a bare 'forecast' without the measure is rejected", "Challenging")
+def _():
+    def f(c):
+        c["outlook"]["risks_opportunities"][1] = "November–December forecast AED 1.60m vs AED 2.03m budget."
+    assert "vague_forecast" in rules(mutate(f))
+
+
+@case("MIS review 10 Dec: 'X is forecast AED ...' is rejected; 'forecast operating profit' passes", "Standard")
+def _():
+    def bad(c):
+        c["outlook"]["risks_opportunities"][1] = "Operating profit is forecast AED 1.60m vs AED 2.03m budget."
+    def good(c):
+        c["outlook"]["risks_opportunities"][1] = "November–December forecast operating profit AED 1.60m vs AED 2.03m budget."
+    assert "vague_forecast" in rules(mutate(bad)) and "vague_forecast" not in rules(mutate(good))
+
+
 if __name__ == "__main__":
     w = max(len(r[1]) for r in results)
     for kind, name, status, detail in results:

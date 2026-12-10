@@ -431,7 +431,7 @@ def consolidate(packages: list[dict], group_pnl: dict, short: dict) -> dict | No
                   "cash_from_operations": r2(cfo),
                   "cash_conversion_pct": round(cfo / op_profit * 100, 1) if op_profit else None,
                   "investing": [{"item": "Purchase of property, plant and equipment", "amount": r2(capex)}],
-                  "financing": [{"item": "Dividends paid to Falcon Crest Group (parent)", "amount": r2(div)}],
+                  "financing": [{"item": "Dividends paid to head office (outside this report)", "amount": r2(div)}],
                   "free_cash_flow": r2(cfo + capex), "net_movement": r2(cfo + capex + div),
                   "opening_cash": cash["open"], "closing_cash": cash["close"], "cash_movement": cash["movement"],
                   "difference": r2(cfo + capex + div - cash["movement"])}

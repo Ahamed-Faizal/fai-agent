@@ -620,7 +620,7 @@ def sub_deck(pkg: dict, com: dict, out: Path):
     ]
     if fc:
         o = fc["pnl"]["operating_result"]
-        tiles.append(("Full-year outlook", f"AED {m(o['latest_estimate'])}m", f"FY budget AED {m(o['fy_budget'])}m",
+        tiles.append(("Full-year outlook", f"AED {m(o['latest_estimate'])}m", f"Op. profit; FY budget AED {m(o['fy_budget'])}m",
                       f"{sm(o['le_vs_budget'])} ({sp_(o['le_vs_budget'] / abs(o['fy_budget']))})", o["le_vs_budget"]))
     tw = Inches(2.9)
     bsv = bs_view(pkg, com)
@@ -939,7 +939,7 @@ def group_deck(cons: dict, com: dict, rev1: dict, out: Path):
     if o:
         ol = o["group"]["operating_result"]
         d.kpi(s, Inches(0.5) + 3 * (tw + Inches(0.243)), ty, tw, th, "Full-year outlook",
-              f"AED {m(ol['latest_estimate'])}m", f"FY budget AED {m(ol['fy_budget'])}m",
+              f"AED {m(ol['latest_estimate'])}m", f"Op. profit; FY budget AED {m(ol['fy_budget'])}m",
               f"{sm(ol['le_vs_budget'])} ({sp_(ol['le_vs_budget_pct'])})", ol["le_vs_budget"], name="KPI outlook")
     top = Inches(3.75)
     if bsv:
@@ -1074,8 +1074,8 @@ def group_deck(cons: dict, com: dict, rev1: dict, out: Path):
         gt.table.cell(r, 1).text_frame.paragraphs[0].alignment = PP_ALIGN.LEFT
     d.box(s, Inches(7.0), Inches(4.6), Inches(5.83), Inches(2.25), fill=LIGHT, name="Revenue GP takeaway")
     d.bullets(s, Inches(7.2), Inches(4.7), Inches(5.5), Inches(2.1),
-              [rg["overview"]] + [x["text"] for x in rg["drivers"] if x["area"] == "gross_profit"][:2], size=13,
-              space=4)
+              [rg["overview"]] + [f"{short_name(x['item'])}: {x['text']}" for x in rg["drivers"]
+                                  if x["area"] == "gross_profit"][:2], size=12, space=4)
 
     # opex
     s = d.slide("Operating costs | Group", T["costs"], notes=com["sections"]["costs"])

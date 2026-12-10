@@ -14,6 +14,7 @@ from jinja2 import Environment
 
 import fai_commentary_check as chk
 import fai_grp_prompt as gp
+from fai_format import amt
 from fai_report import BS_A, BS_B, BS_CSS, BS_HC, fm, fk, fp, cls, to_pdf, waterfall
 
 LINES = [("revenue", "Revenue"), ("cogs", "Cost of goods sold"), ("gross_profit", "Gross profit"),
@@ -24,21 +25,21 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <style>
  @page { size: A4; margin: 14mm 13mm; }
  * { box-sizing: border-box; }
- body { font-family: Arial, Helvetica, sans-serif; color: #1d2330; font-size: 10.5pt; line-height: 1.45; margin: 0; }
+ body { font-family: Arial, Helvetica, sans-serif; color: #1d2330; font-size: 10pt; line-height: 1.38; margin: 0; }
  .page { max-width: 900px; margin: 0 auto; padding: 24px 28px; }
  .banner { background: #FFF4E5; border: 1px solid #F0C58A; color: #7A4B00; padding: 6px 10px; font-size: 9pt; border-radius: 4px; }
- header.cover { border-bottom: 3px solid #1F3864; padding: 14px 0 10px; margin-bottom: 14px; }
+ header.cover { border-bottom: 3px solid #1F3864; padding: 8px 0 6px; margin-bottom: 6px; }
  .brand { color: #1F3864; font-weight: 700; letter-spacing: .5px; font-size: 9pt; text-transform: uppercase; }
  h1 { font-size: 20pt; margin: 4px 0 2px; color: #1F3864; }
  .sub { color: #5b6475; font-size: 10pt; }
  .meta { display: flex; gap: 18px; flex-wrap: wrap; font-size: 8.5pt; color: #5b6475; margin-top: 8px; }
  .status { display: inline-block; background: #FCE4D6; color: #8A3B12; font-weight: 700; padding: 2px 8px; border-radius: 10px; font-size: 8.5pt; }
  .ok { display: inline-block; background: #E5F4E4; color: #1E6B48; font-weight: 700; padding: 2px 8px; border-radius: 10px; font-size: 8.5pt; }
- h2 { font-size: 13.5pt; color: #1F3864; border-bottom: 1px solid #d5dae3; padding-bottom: 4px; margin: 22px 0 8px; page-break-after: avoid; }
- h3 { font-size: 11pt; margin: 14px 0 6px; color: #2b3445; page-break-after: avoid; }
+ h2 { font-size: 13.5pt; color: #1F3864; border-bottom: 1px solid #d5dae3; padding-bottom: 4px; margin: 12px 0 8px; page-break-after: avoid; }
+ h3 { font-size: 10.5pt; margin: 9px 0 4px; color: #2b3445; page-break-after: avoid; }
  p { margin: 6px 0; }
  .headline { font-size: 11.5pt; font-weight: 700; background: #EEF2F8; border-left: 4px solid #1F3864; padding: 8px 12px; margin: 10px 0; }
- ul.km { margin: 6px 0 6px 18px; padding: 0; } ul.km li { margin: 4px 0; }
+ ul.km { margin: 4px 0 4px 18px; padding: 0; } ul.km li { margin: 2px 0; }
  table { border-collapse: collapse; width: 100%; margin: 8px 0 10px; font-size: 9.3pt; page-break-inside: avoid; }
  th { background: #1F3864; color: #fff; font-weight: 600; padding: 5px 6px; text-align: right; white-space: nowrap; }
  th.grp { background: #2E4A7D; }
@@ -62,6 +63,11 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
  .tile .lab { font-size: 7.5pt; font-weight: 700; color: #5b6475; text-transform: uppercase; }
  .tile .val { font-size: 13.5pt; font-weight: 700; color: #1F3864; margin: 2px 0; white-space: nowrap; }
  .tile .var { font-weight: 700; } .tile .sub { font-size: 8pt; color: #5b6475; }
+ section.sec { break-inside: avoid; page-break-inside: avoid; padding-top: 2px; }
+ .tiles.four { grid-template-columns: repeat(4, 1fr); } .tile .val.big { font-size: 15pt; }
+ .tiles.six .tile { padding: 6px 8px; } .tiles.six .lab { font-size: 7pt; } .tiles.six .val { font-size: 12pt; }
+ .tiles.six .var, .tiles.six .sub { font-size: 7.5pt; }
+ table.dec { font-size: 8pt; } table.dec td { padding: 2px 5px; }
  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
  ul { margin: 4px 0 6px 16px; padding: 0; }
 [[BS_CSS]]
@@ -79,8 +85,25 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
  </div>
 </header>
 
+<section class="sec">
 <h2>1. Executive summary</h2>
 <div class="headline">{{ c.executive_summary.headline }}</div>
+<div class="tiles four">{% for t in kpis %}<div class="tile"><div class="lab">{{ t.lab }}</div><div class="val big">{{ t.val }}</div>
+ <div class="var {{ t.cls }}">{{ t.arrow }} {{ t.var }}</div><div class="sub">{{ t.sub }}</div></div>{% endfor %}</div>
+{% if bsv %}<h3>Financial position and people at {{ bsv.close_lbl }} (group, after intercompany elimination; change since {{ bsv.open_lbl }})</h3>
+<div class="tiles six">{% for t in bsv.tiles + [bsv.people_tile] %}<div class="tile"><div class="lab">{{ t.lab }}</div><div class="val">{{ t.val }}</div>
+ <div class="var {{ t.cls }}">{{ t.delta }}</div><div class="sub">{{ t.sub }}</div></div>{% endfor %}</div>{% endif %}
+<h3>Key messages</h3>
+<ul class="km">{% for m in c.executive_summary.key_messages %}<li>{{ m }}</li>{% endfor %}</ul>
+{% if decisions %}
+<h3>Decisions for the Group CFO <span class="note" style="font-weight:400">– selected by FAI's rules, worded by AI, reviewed by the Group Finance Manager</span></h3>
+<table class="dec"><tr><th>#</th><th style="text-align:left">Decision</th><th style="text-align:left">Why it is here</th><th style="text-align:left">Impact</th><th style="text-align:left">In forecast?</th><th style="text-align:left">Owner</th></tr>
+{% for a in decisions %}<tr><td>{{ loop.index }}</td><td class="l">{{ a.action }}</td><td class="l">{{ a.source }}</td><td class="l">{{ a.impact }}</td><td class="l">{{ a.in_forecast }}</td><td class="l">{{ a.owner }}</td></tr>{% endfor %}</table>
+{% endif %}
+<p class="note">Group materiality: variances above 5% and above AED 75k (subsidiaries: 5% and AED 50k).</p>
+
+</section><section class="sec"><h2>2. Profit and loss</h2>
+<div class="headline" style="font-size:12pt">{{ c.titles.pnl }}</div>
 <table>
  <tr><th>AED m</th>{% for code in codes %}<th>{{ names[code] }}</th>{% endfor %}<th>Eliminations</th><th class="grp">Group actual</th><th class="grp">Group budget</th><th class="grp">Variance</th><th class="grp">Var %</th></tr>
  {% for r in pnl_rows %}
@@ -91,14 +114,9 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
   <td class="{{ 'fav' if gm.variance_pts > 0 else 'adv' }}">{{ '%+.1f' % gm.variance_pts }}%</td><td></td></tr>
 </table>
 <p class="note">Entity columns show actuals. Sign convention: revenue positive, expenses negative (in brackets); a positive variance is favourable.</p>
-{% if bsv %}<h3>Financial position and people at {{ bsv.close_lbl }} (group, after intercompany elimination; change since {{ bsv.open_lbl }})</h3>
-<div class="tiles six">{% for t in bsv.tiles + [bsv.people_tile] %}<div class="tile"><div class="lab">{{ t.lab }}</div><div class="val">{{ t.val }}</div>
- <div class="var {{ t.cls }}">{{ t.delta }}</div><div class="sub">{{ t.sub }}</div></div>{% endfor %}</div>{% endif %}
-<h3>Key messages</h3>
-<ul class="km">{% for m in c.executive_summary.key_messages %}<li>{{ m }}</li>{% endfor %}</ul>
 
 {% if ol %}
-<h2>2. Full-year outlook ({{ ol.horizon }} forecast)</h2>
+</section><section class="sec"><h2>3. Full-year outlook ({{ ol.horizon }} forecast)</h2>
 <p>{{ c.outlook.overview }}</p>
 <table>
  <tr><th>AED m</th><th>FY budget</th><th>Latest estimate</th><th>LE vs budget</th><th>%</th><th>{{ ol.horizon }} forecast</th><th>{{ ol.horizon }} budget</th></tr>
@@ -113,7 +131,7 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <div class="headline" style="font-weight:400"><b>Sensitivities.</b> {{ c.outlook.sensitivity }}</div>
 {% endif %}
 
-<h2>3. Entity contribution</h2>
+</section><section class="sec"><h2>4. Entity contribution</h2>
 <p>{{ c.sections.entities }}</p>
 <h3>Operating profit bridge: group budget to actual (AED m)</h3>
 {{ op_wf|safe }}
@@ -123,7 +141,7 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 </table>
 <p class="note">AED m.</p>
 
-<h2>4. Revenue and gross profit</h2>
+</section><section class="sec"><h2>5. Revenue</h2>
 <p>{{ c.sections.revenue_gp.overview }}</p>
 <table>
  <tr><th>Entity</th><th style="text-align:left">Category</th><th>Revenue actual</th><th>Revenue var</th><th>Var %</th><th>GP var</th></tr>
@@ -131,6 +149,8 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 </table>
 <p class="note">AED m.</p>
 {% for area, title in [('revenue', 'Top 5 group revenue drivers'), ('gross_profit', 'Top 5 group gross profit drivers')] %}
+{% if area == 'gross_profit' %}</section><section class="sec"><h2>6. Gross profit</h2>
+<p>Gross margin {{ '%.1f' % gm.actual }}% vs {{ '%.1f' % gm.budget }}% budget. {{ c.titles.revenue_gp }}.</p>{% endif %}
 <h3>{{ title }}</h3>
 <table><tr><th>#</th><th style="text-align:left">Item</th><th style="text-align:left">Entity</th><th>Actual</th><th>Budget</th><th>Variance</th><th>Var %</th></tr>
 {% for d in drivers[area] %}<tr><td>{{ loop.index }}</td><td class="l">{{ d.item }}{% if d.status != 'active' %} <span class="tag">{{ d.status }}</span>{% endif %}</td><td class="l">{{ d.ent }}</td><td>{{ d.act }}</td><td>{{ d.bud }}</td><td class="{{ d.cls }}">{{ d.var }}</td><td class="{{ d.cls }}">{{ d.pct }}</td></tr>{% endfor %}
@@ -138,14 +158,14 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <ul class="km">{% for t in texts[area] %}<li>{{ t }}</li>{% endfor %}</ul>
 {% endfor %}
 
-<h2>5. Operating costs</h2>
+</section><section class="sec"><h2>7. Operating costs and headcount</h2>
 <p>{{ c.sections.costs }}</p>
-<h3>G&amp;A by group account</h3>
+<h3>G&amp;A by group account – material accounts</h3>
 <table><tr><th>Group account</th><th>{{ names[codes[0]] }}</th><th>{{ names[codes[1]] }}</th><th class="grp">Group actual</th><th class="grp">Group budget</th><th class="grp">Variance</th><th class="grp">Var %</th><th></th></tr>
-{% for r in ga_rows %}<tr><td class="l">{{ r.code }} {{ r.name }}</td><td>{{ r.e1 }}</td><td>{{ r.e2 }}</td><td class="g">{{ r.act }}</td><td>{{ r.bud }}</td><td class="{{ r.cls }}">{{ r.var }}</td><td class="{{ r.cls }}">{{ r.pct }}</td><td>{% if r.material %}<span class="tag">material</span>{% endif %}</td></tr>{% endfor %}
+{% for r in ga_rows %}<tr class="{{ 'memo' if r.other else '' }}"><td class="l">{{ r.code }} {{ r.name }}</td><td>{{ r.e1 }}</td><td>{{ r.e2 }}</td><td class="g">{{ r.act }}</td><td>{{ r.bud }}</td><td class="{{ r.cls }}">{{ r.var }}</td><td class="{{ r.cls }}">{{ r.pct }}</td><td></td></tr>{% endfor %}
 <tr class="tot"><td>Total G&amp;A</td><td>{{ ga_tot.e1 }}</td><td>{{ ga_tot.e2 }}</td><td>{{ ga_tot.act }}</td><td>{{ ga_tot.bud }}</td><td class="{{ ga_tot.cls }}">{{ ga_tot.var }}</td><td class="{{ ga_tot.cls }}">{{ ga_tot.pct }}</td><td></td></tr>
 </table>
-<p class="note">AED k. Local accounts mapped to the group chart of accounts; Mirage Sips' Sundry Expenses were reclassified locally in version 2.</p>
+<p class="note">AED k. Material = variance above 5% and above AED 75k; all other accounts are shown as one line (full list in the subsidiary reports). Local accounts mapped to the group chart of accounts; Mirage Sips' Sundry Expenses were reclassified locally in version 2.</p>
 <h3>Payroll by entity</h3>
 <table><tr><th>Entity</th><th>Closing HC actual</th><th>Closing HC budget</th><th>Actual</th><th>Budget</th><th>Variance</th><th>Var %</th></tr>
 {% for r in pay_rows %}<tr><td>{{ r.name }}</td><td>{{ r.hca }}</td><td>{{ r.hcb }}</td><td>{{ r.act }}</td><td>{{ r.bud }}</td><td class="{{ r.cls }}">{{ r.var }}</td><td class="{{ r.cls }}">{{ r.pct }}</td></tr>{% endfor %}
@@ -155,11 +175,11 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 
 {% if bsv %}
 [[BS_HC]]
-<h2 class="pb">6. Receivables, payables and stock</h2>
+</section><section class="sec"><h2>8. Receivables, payables and stock</h2>
 <div class="headline">{{ bsv.head.ledgers }}</div>
 [[BS_B]]
 {% endif %}
-<h2>{{ 7 if bsv else 6 }}. Eliminations and intercompany</h2>
+</section><section class="sec"><h2>{{ 9 if bsv else 8 }}. Eliminations and intercompany</h2>
 <p>{{ c.sections.eliminations }}</p>
 <table><tr><th style="text-align:left">Entry</th><th style="text-align:left">Debit</th><th style="text-align:left">Credit</th><th>Actual (AED)</th><th>Budget (AED)</th></tr>
 {% for e in elims %}<tr><td class="l">{{ e.description }}</td><td class="l">{{ e.dr }}</td><td class="l">{{ e.cr }}</td><td>{{ '{:,.2f}'.format(e.actual) }}</td><td>{{ '{:,.2f}'.format(e.budget) }}</td></tr>{% endfor %}
@@ -171,7 +191,7 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 {% endfor %}</table>
 <p class="note">AED. Matched invoice by invoice after Mirage Sips recorded invoice SI-1100-2610017 in version 2. {{ h.assumptions[0] }}</p>
 
-<h2>{{ 8 if bsv else 7 }}. Group review and approvals</h2>
+</section><section class="sec"><h2>{{ 10 if bsv else 9 }}. Group review and approvals</h2>
 <p>{{ c.sections.review }}</p>
 <h3>Group review checks (final run)</h3>
 <table><tr><th>#</th><th style="text-align:left">Check</th><th>Result</th></tr>
@@ -188,11 +208,12 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 </table>
 <p class="note">{{ h.assumptions[1] }}</p>
 {% if bsv %}
-<h2 class="pb">Appendix · Group financial position and cash flow (actuals)</h2>
+</section><section class="sec"><h2>Appendix · Group financial position and cash flow (actuals)</h2>
 <div class="headline">{{ bsv.head.position }}</div>
 [[BS_A]]
 <p class="note">{{ bsv.raw.basis }}</p>
 {% endif %}
+</section>
 <footer>FAI Grp. Agent · {{ h.data_notice }} · Draft for Group Finance Manager review before release to HQ management.</footer>
 </div></body></html>"""
 
@@ -249,11 +270,20 @@ def build(cons, com, rev1, emails, gcheck):
              for a in ("revenue", "gross_profit")}
 
     ga_rows = []
-    for x in sorted(cons["ga_by_group_account"], key=lambda r: r["variance"]):
+    for x in sorted([x for x in cons["ga_by_group_account"] if x["material"]], key=lambda r: r["variance"]):
         ga_rows.append({"code": x["group_account"], "name": x["name"],
                         "e1": fk(x["by_entity"].get(codes[0], 0.0)), "e2": fk(x["by_entity"].get(codes[1], 0.0)),
                         "act": fk(x["actual"]), "bud": fk(x["budget"]), "var": fk(x["variance"]),
-                        "pct": fp(x["variance_pct"]), "cls": cls(x["variance"]), "material": x["material"]})
+                        "pct": fp(x["variance_pct"]), "cls": cls(x["variance"]), "other": False})
+    rest = [x for x in cons["ga_by_group_account"] if not x["material"]]
+    if rest:   # MIS review 10 Dec: non-material accounts in one line
+        tot = {k_: sum(x[k_] for x in rest) for k_ in ("actual", "budget", "variance")}
+        ga_rows.append({"code": "", "name": f"All other G&A accounts ({len(rest)})",
+                        "e1": fk(sum(x["by_entity"].get(codes[0], 0.0) for x in rest)),
+                        "e2": fk(sum(x["by_entity"].get(codes[1], 0.0) for x in rest)),
+                        "act": fk(tot["actual"]), "bud": fk(tot["budget"]), "var": fk(tot["variance"]),
+                        "pct": fp(tot["variance"] / abs(tot["budget"]) if tot["budget"] else None),
+                        "cls": cls(tot["variance"]), "other": True})
     gg = P["group"]["ga_expenses"]
     ga_tot = {"e1": fk(P["entities"][codes[0]]["ga_expenses"]["actual"]),
               "e2": fk(P["entities"][codes[1]]["ga_expenses"]["actual"]),
@@ -303,12 +333,35 @@ def build(cons, com, rev1, emails, gcheck):
                  "imp": fk((e["sensitivity"] or {}).get("impact", {}).get("operating_result"))} for e in o["entities"]]
         ol = {"horizon": o["horizon_label"], "rows": rows, "ents": ents}
     review_status = cons["review"]["status"]
+    # executive summary tiles, same layout as the subsidiary MIS (MIS review 10 Dec)
+    arrow = lambda v: "▲" if v > 0 else ("▼" if v < 0 else "■")  # noqa: E731
+    sgn_m = lambda v: f"{'+' if v >= 0 else '−'}{amt(abs(v))}"  # noqa: E731
+    sgn_p = lambda v: f"{'+' if v >= 0 else '−'}{abs(v) * 100:.1f}%"  # noqa: E731
+    G = P["group"]
+    kpis = []
+    for key, lab, sub in (("revenue", "Revenue", f"Budget AED {fm(G['revenue']['budget'])}m"),
+                          ("gross_profit", "Gross profit", f"Margin {P['gp_margin_pct']['actual']:.1f}% vs "
+                                                            f"{P['gp_margin_pct']['budget']:.1f}%"),
+                          ("operating_result", "Operating profit", f"Budget AED {fm(G['operating_result']['budget'])}m")):
+        v = G[key]
+        kpis.append({"lab": lab, "val": f"AED {fm(v['actual'])}m",
+                     "var": f"{sgn_m(v['variance'])} ({sgn_p(v['variance_pct'])})", "cls": cls(v["variance"]),
+                     "arrow": arrow(v["variance"]), "sub": sub})
+    if cons.get("outlook"):
+        o_ = cons["outlook"]["group"]["operating_result"]
+        kpis.append({"lab": "Full-year outlook", "val": f"AED {fm(o_['latest_estimate'])}m",
+                     "var": f"{sgn_m(o_['le_vs_budget'])} ({sgn_p(o_['le_vs_budget'] / abs(o_['fy_budget']))})",
+                     "cls": cls(o_["le_vs_budget"]), "arrow": arrow(o_["le_vs_budget"]),
+                     "sub": f"Operating profit; FY budget AED {fm(o_['fy_budget'])}m"})
+    import fai_decisions as dec
+    decisions = dec.merge(dec.group_candidates(cons), com.get("actions", []))
     return Environment(autoescape=True).from_string(TEMPLATE).render(
         h=h, c=com, codes=codes, names=names, period_label=period_label, pnl_rows=pnl_rows, ent_gm=ent_gm,
         gm=P["gp_margin_pct"], contrib=contrib, op_wf=op_wf, cat_rows=cat_rows, drivers=drivers, texts=texts,
         ga_rows=ga_rows, ga_tot=ga_tot, pay_rows=pay_rows, pay_tot=pay_tot, elims=cons["elimination_entries"],
         ic=rev1_pairs_final(cons), checks=cons["review"]["checks"], gcheck=gcheck,
         resolution=cons["review"]["resolution_log"], trail=trail, review_status=review_status, ol=ol,
+        kpis=kpis, decisions=decisions,
         bsv=__import__("fai_bs_view").view(cons["balance_sheet"], com) if cons.get("balance_sheet") else None)
 
 

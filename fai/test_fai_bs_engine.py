@@ -254,6 +254,24 @@ def _():
     assert "Saffron Bay Hypermarkets (both companies)" in Path(gfiles["mis_html"]).read_text()
 
 
+@case("Group MIS review 10 Dec: tiles, Group CFO decisions, material G&A only, reasons in driver text", "Standard")
+def _():
+    import fai_pipeline as P
+    import fai_grp_prompt as gp
+    out = Path(tempfile.mkdtemp())
+    gcom = P.group_commentary(CONS, demo=P.demo_commentary(None))
+    html = Path(P.render_group(CONS, gcom["commentary"], gcom.get("check", {}), _rev, _emails, out,
+                               pdf=False)["mis_html"]).read_text()
+    assert html.index("Full-year outlook") < html.index("2. Profit and loss") < html.index("3. Full-year outlook")
+    assert "Decisions for the Group CFO" in html and "All other G&amp;A accounts" in html
+    assert "After AED 5.00m dividend" not in html and "Cash from operations AED" in html
+    assert html.count('<section class="sec">') == html.count("</section>") >= 10
+    drv = gp.build_payload(CONS)["drivers"]["revenue"][0]
+    assert drv["fm_reason"] and drv["subsidiary_commentary"]
+    assert "Ramadan" in gcom["commentary"]["sections"]["revenue_gp"]["drivers"][0]["text"]
+    assert "RTD" not in html
+
+
 if __name__ == "__main__":
     w = max(len(r[1]) for r in results)
     for kind, name, status, detail in results:

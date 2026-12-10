@@ -382,7 +382,13 @@ def consolidate(packages: list[dict], mapping: pd.DataFrame, review_res: dict,
                     rows.append({"entity": c, "entity_name": ENTITY_SHORT[c], "id": s["sku_code"],
                                  "item": s["description"], "actual": v["actual"], "budget": v["budget"],
                                  "variance": v["variance"], "variance_pct": v["variance_pct"],
-                                 "direction": v["direction"], "status": s["status"]})
+                                 "direction": v["direction"], "status": s["status"],
+                                 # MIS review 10 Dec: group driver commentary explains why, from the subsidiary
+                                 "fm_reason": (by_code[c].get("fm_reasons") or {}).get(s["sku_code"]),
+                                 "subsidiary_commentary": next(
+                                     (d["text"] for d in ((by_code[c].get("commentary") or {}).get("sections", {})
+                                                          .get(area, {}).get("drivers", []))
+                                      if d.get("id") == s["sku_code"]), None)})
         rows.sort(key=lambda r: -abs(r["variance"]))
         return rows[:TOP_N]
 

@@ -54,7 +54,9 @@ def view(bs: dict, com: dict | None = None) -> dict:
     tiles = [
         dict(lab="Cash and bank", val=f"AED {amt(dash['cash']['close'])}",
              delta=f"{signed(dash['cash']['movement'])} since {open_lbl[:-5]}", good=dash["cash"]["movement"] >= 0,
-             sub=f"After {aed(-cf['financing'][0]['amount'])} dividend" if cf["financing"][0]["amount"] else ""),
+             # MIS review 10 Dec: a dividend note fits a subsidiary, not the group (it is paid to head office)
+             sub=(f"Cash from operations {aed(cf['cash_from_operations'])}" if bs.get("ic_elimination") else
+                  f"After {aed(-cf['financing'][0]['amount'])} dividend" if cf["financing"][0]["amount"] else "")),
         dict(lab="Trade receivables", val=f"AED {amt(dash['trade_receivables']['close'])}",
              delta=f"DSO {c['dso']} days ({ch['dso']:+d})", good=ch["dso"] <= 0,
              sub=f"Over 90 days {aed(ar['ageing_total']['over_90'])}"),

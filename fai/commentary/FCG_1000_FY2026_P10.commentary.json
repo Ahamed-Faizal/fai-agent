@@ -5,7 +5,7 @@
       "Revenue AED 169.85m, AED 342k (0.2%) behind: Dune & Date Foods AED 1.47m ahead, Mirage Sips AED 1.81m behind.",
       "Gross margin 34.1% vs 36.7% budget (down 2.6%): higher rice costs and Carbonates price cuts are the largest drivers.",
       "Payroll AED 989k over, driven by Mirage Sips (AED 1.10m over); G&A AED 757k over.",
-      "Full-year outlook AED 15.08m, AED 7.03m (31.8%) below budget; two management levers could add AED 252k."
+      "Full-year operating profit AED 15.08m, AED 7.03m (31.8%) below budget; two management levers could add AED 252k."
     ]
   },
   "titles": {
@@ -25,61 +25,61 @@
           "area": "revenue",
           "entity": "Dune & Date Foods",
           "item": "Medjool Dates Premium 1kg",
-          "text": "Medjool Dates AED 1.90m (16.3%) ahead."
+          "text": "Volume-led (AED 1.63m): a stronger Ramadan season and two new hypermarket listings from April."
         },
         {
           "area": "revenue",
           "entity": "Mirage Sips",
-          "item": "Karak Chai RTD 250ml x12",
-          "text": "Karak Chai AED 1.88m, without a budget."
+          "item": "Karak Chai 250ml x12",
+          "text": "New launch in June after a strong petrol-station convenience trial; Board-approved after the budget was signed off."
         },
         {
           "area": "revenue",
           "entity": "Dune & Date Foods",
           "item": "Basmati Rice Extra Long 5kg",
-          "text": "Basmati Rice AED 1.49m (7.8%) behind."
+          "text": "Lower volume (AED 921k) and price (AED 566k): shelf prices held under key-account agreements; a price increase is agreed from January 2027."
         },
         {
           "area": "revenue",
           "entity": "Mirage Sips",
           "item": "Cola Classic 330ml x24",
-          "text": "Cola Classic AED 1.47m (13.6%) behind."
+          "text": "A competitor cut prices through the summer; matching promotions in July and August did not stop the loss of supermarket share."
         },
         {
           "area": "revenue",
           "entity": "Dune & Date Foods",
           "item": "Stuffed Dates Gift Tray 750g",
-          "text": "Gift Tray AED 1.38m (18.3%) ahead."
+          "text": "A large one-off corporate Ramadan order in March, plus stronger Eid gifting."
         },
         {
           "area": "gross_profit",
           "entity": "Dune & Date Foods",
           "item": "Basmati Rice Extra Long 5kg",
-          "text": "Basmati Rice AED 1.65m (36.4%) behind: the largest single driver."
+          "text": "Indian export price rises lifted the cost per bag to AED 30.80 vs AED 29.00 budget; key-account prices rise from January."
         },
         {
           "area": "gross_profit",
           "entity": "Dune & Date Foods",
           "item": "Sella Rice 10kg",
-          "text": "Sella Rice AED 899k (33.5%) behind."
+          "text": "Higher purchase cost (AED 478k) for the same supply reasons as Basmati, plus a lost hotel-group catering contract."
         },
         {
           "area": "gross_profit",
           "entity": "Mirage Sips",
           "item": "Cola Classic 330ml x24",
-          "text": "Cola Classic AED 894k (21.7%) behind."
+          "text": "Margin 34.6% vs 38.1% budget after matching competitor summer promotions."
         },
         {
           "area": "gross_profit",
           "entity": "Mirage Sips",
-          "item": "Karak Chai RTD 250ml x12",
-          "text": "Karak Chai AED 798k, without a budget."
+          "item": "Karak Chai 250ml x12",
+          "text": "New product earning a 42.4% gross margin since its June launch."
         },
         {
           "area": "gross_profit",
           "entity": "Dune & Date Foods",
           "item": "Medjool Dates Premium 1kg",
-          "text": "Medjool Dates AED 579k (14.4%) ahead."
+          "text": "Volume (AED 562k) and price (AED 271k) both ahead on stronger Ramadan demand and new listings."
         }
       ]
     },
@@ -89,13 +89,13 @@
   },
   "outlook": {
     "title": "Full-year operating profit forecast AED 7.03m below budget",
-    "overview": "Latest estimate AED 15.08m vs AED 22.11m budget. Revenue on budget at AED 201.76m; the gap is gross profit (AED 5.05m) and operating costs.",
+    "overview": "Full-year operating profit AED 15.08m vs AED 22.11m budget. Revenue on budget at AED 201.76m; the gap is gross profit (AED 5.05m) and operating costs.",
     "risks_opportunities": [
-      "November–December forecast AED 2.05m vs AED 2.77m budget: YTD trends continue at both companies.",
+      "November–December forecast operating profit AED 2.05m vs AED 2.77m budget: YTD trends continue at both companies.",
       "Risks: rice costs until the January price increase; continued competitor price cuts in Carbonates.",
-      "Mirage Sips is forecast AED 4.99m below budget; Dune & Date Foods AED 2.04m below."
+      "Forecast operating profit: Mirage Sips AED 4.99m below budget; Dune & Date Foods AED 2.04m below."
     ],
-    "sensitivity": "Rice price increase from 1 December (AED 152k) and a Carbonates recovery (AED 100k) would lift the outlook to AED 15.33m."
+    "sensitivity": "Rice price increase from 1 December (AED 152k) and a Carbonates recovery (AED 100k) would lift full-year operating profit to AED 15.33m."
   },
   "actions": [
     {

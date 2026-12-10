@@ -5,7 +5,7 @@
       "Revenue AED 74.63m, AED 1.81m (2.4%) behind: Carbonates AED 2.43m behind; the Karak Chai launch adds AED 1.88m.",
       "Gross margin 38.9% vs 41.9% budget (down 3.0%): lower prices cost AED 1.80m and higher purchase costs AED 1.31m.",
       "Payroll AED 1.10m (6.7%) over: summer overtime and new Commercial and Logistics roles.",
-      "Full-year outlook AED 6.51m, AED 4.99m (43.4%) below budget; a Carbonates recovery would add AED 100k."
+      "Full-year operating profit AED 6.51m, AED 4.99m (43.4%) below budget; a Carbonates recovery would add AED 100k."
     ]
   },
   "sections": {
@@ -15,8 +15,8 @@
       "drivers": [
         {
           "id": "MSB-5003",
-          "item": "Karak Chai RTD 250ml x12",
-          "text": "Karak Chai RTD: AED 1.88m revenue without a budget. Board-approved June launch after a strong convenience-store trial.",
+          "item": "Karak Chai 250ml x12",
+          "text": "Karak Chai: AED 1.88m revenue without a budget. Board-approved June launch after a strong convenience-store trial.",
           "reason_status": "fm_supplied"
         },
         {
@@ -57,8 +57,8 @@
         },
         {
           "id": "MSB-5003",
-          "item": "Karak Chai RTD 250ml x12",
-          "text": "Karak Chai RTD: AED 798k gross profit without a budget, at a 42.4% margin.",
+          "item": "Karak Chai 250ml x12",
+          "text": "Karak Chai: AED 798k gross profit without a budget, at a 42.4% margin.",
           "reason_status": "fm_supplied"
         },
         {
@@ -132,11 +132,11 @@
   },
   "outlook": {
     "title": "Full-year operating profit forecast AED 4.99m below budget",
-    "overview": "Latest estimate AED 6.51m vs AED 11.50m budget. Payroll stays AED 1.26m over budget as the new roles continue.",
+    "overview": "Full-year operating profit AED 6.51m vs AED 11.50m budget. Payroll stays AED 1.26m over budget as the new roles continue.",
     "risks_opportunities": [
       "Risk: competitor price cuts keep Carbonates volume on its YTD trend.",
-      "November–December forecast AED 451k vs AED 732k budget, with no overtime assumed.",
-      "Karak Chai run-rate plus winter uplift adds AED 39k vs the trend forecast."
+      "November–December forecast operating profit AED 451k vs AED 732k budget, with no overtime assumed.",
+      "Karak Chai run-rate plus winter uplift adds AED 39k to forecast operating profit vs the trend."
     ],
     "sensitivity": "If Carbonates volume recovers to budget in November and December, operating profit improves by AED 100k to AED 6.61m."
   },
@@ -156,7 +156,7 @@
   ],
   "intercompany_note": "Intercompany purchases from Dune & Date Foods of AED 450k YTD; open payable AED 167k.",
   "data_notes": [
-    "Karak Chai RTD 250ml x12 (MSB-5003): new SKU without a budget.",
+    "Karak Chai 250ml x12 (MSB-5003): new SKU without a budget.",
     "Borderline: Still Water 1.5L x12 (MSB-1002) revenue 5.061% behind on the unrounded value; treated as material.",
     "Version 2: Sundry Expenses reclassified to maintenance and the October intercompany invoice recorded after the group review."
   ],

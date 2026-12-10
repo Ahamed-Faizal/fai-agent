@@ -139,6 +139,8 @@ TEMPLATE = r"""<!DOCTYPE html>
  svg.wf .wv { font: 600 9px Arial; fill: #1d2330; } svg.wf .wl { font: 9px Arial; fill: #4a5263; }
  svg.wf .wc { stroke: #9aa3b2; stroke-dasharray: 3 2; }
  .pb { page-break-before: always; }
+ /* MIS review 10 Dec: every page starts with a section; a section moves whole to the next page if it does not fit */
+ section.sec { break-inside: avoid; page-break-inside: avoid; padding-top: 2px; }
 [[BS_CSS]] .pass { color: #1E6B48; font-weight: 700; } .fail { color: #A3271B; font-weight: 700; }
  footer { margin-top: 14px; border-top: 1px solid #d5dae3; padding-top: 4px; font-size: 7.5pt; color: #7a8292; }
 </style></head><body><div class="page">
@@ -149,7 +151,7 @@ TEMPLATE = r"""<!DOCTYPE html>
  <div class="meta"><span class="status">{{ status_label }}</span><br>Version {{ h.report_version }}</div>
 </header>
 
-<div class="kicker">1 · Summary</div>
+<section class="sec"><div class="kicker">1 · Summary</div>
 <div class="headline">{{ c.executive_summary.headline }}</div>
 <div class="tiles">{% for t in kpis %}<div class="tile"><div class="lab">{{ t.lab }}</div><div class="val">{{ t.val }}</div>
  <div class="var {{ t.cls }}">{{ t.arrow }} {{ t.var }}</div><div class="sub">{{ t.sub }}</div></div>{% endfor %}</div>
@@ -173,7 +175,7 @@ TEMPLATE = r"""<!DOCTYPE html>
 {% endif %}
 
 {% if ol %}
-<div class="kicker pb">2 · Full-year outlook ({{ ol.horizon }} forecast)</div>
+</section><section class="sec"><div class="kicker">2 · Full-year outlook ({{ ol.horizon }} forecast)</div>
 <h2>{{ c.outlook.title }}</h2>
 <div class="two">
  <table>
@@ -189,7 +191,7 @@ TEMPLATE = r"""<!DOCTYPE html>
 <p class="note">Latest estimate = YTD actual + forecast. Method: remaining budget adjusted for YTD trends, plus Finance Manager assumptions (full list in the appendix).</p>
 {% endif %}
 
-<div class="kicker pb">3 · Revenue and gross profit</div>
+</section><section class="sec"><div class="kicker">3 · Revenue and gross profit</div>
 <h2>{{ c.sections.revenue.title }}</h2>
 <div class="two even">
  <div>{{ rev_wf|safe }}<div class="cap">Revenue bridge, AED m</div></div>
@@ -205,7 +207,7 @@ TEMPLATE = r"""<!DOCTYPE html>
 </div>
 {% if c.intercompany_note %}<p class="note"><b>Intercompany:</b> {{ c.intercompany_note }}</p>{% endif %}
 
-<div class="kicker pb">4 · Operating costs and headcount</div>
+</section><section class="sec"><div class="kicker">4 · Operating costs and headcount</div>
 <h2>{{ c.sections.payroll.title }}</h2>
 <div class="two even">
  <div><table><tr><th>G&amp;A, AED k</th><th>Actual</th><th>Budget</th><th>Var.</th></tr>
@@ -221,16 +223,16 @@ TEMPLATE = r"""<!DOCTYPE html>
 {% if bsv %}[[BS_HC]]{% endif %}
 
 {% if bsv %}
-<div class="kicker pb">5 · Receivables, payables and stock</div>
+</section><section class="sec"><div class="kicker">5 · Receivables, payables and stock</div>
 <h2>{{ bsv.head.ledgers }}</h2>
 [[BS_B]]{% endif %}
 
 {% if bsv %}
-<div class="kicker pb">Appendix A · Financial position and cash flow (actuals)</div>
+</section><section class="sec"><div class="kicker">Appendix A · Financial position and cash flow (actuals)</div>
 <h2>{{ bsv.head.position }}</h2>
 [[BS_A]]{% endif %}
-<div class="kicker pb">Appendix{{ ' B' if bsv else '' }}</div>
-<h2>Material lines, assumptions and checks</h2>
+</section><section class="sec"><div class="kicker">Appendix{{ ' B' if bsv else '' }}</div>
+<h2>Material lines</h2>
 {% for a in appendix %}
 <b>{{ a.title }} ({{ a.rows|length }} of {{ a.lines }} lines material)</b>
 <table><tr><th>#</th><th style="text-align:left">Item</th><th>Actual</th><th>Budget</th><th>Variance</th><th>Var %</th></tr>
@@ -238,11 +240,13 @@ TEMPLATE = r"""<!DOCTYPE html>
 </table>
 {% endfor %}
 {% if ol %}
-<b>Forecast assumptions (Finance Manager)</b>
+</section><section class="sec"><div class="kicker">Appendix {{ 'C' if bsv else 'B' }}</div>
+<h2>Forecast assumptions (Finance Manager)</h2>
 <table><tr><th style="text-align:left">Item</th><th style="text-align:left">Assumption</th><th style="text-align:left">Reason</th></tr>
 {% for a in ol.assumptions %}<tr><td class="l">{{ a.item }}</td><td class="l">{{ a.description }}</td><td class="l" style="font-size:8pt">{{ a.reason }}</td></tr>{% endfor %}</table>
 {% endif %}
-<b>Checks</b>
+</section><section class="sec"><div class="kicker">Appendix {{ ('D' if ol else 'C') if bsv else ('C' if ol else 'B') }}</div>
+<h2>Checks on the data and the commentary</h2>
 <table><tr><th>#</th><th style="text-align:left">Check</th><th>Result</th><th style="text-align:left">Detail</th></tr>
 {% for v in validation %}<tr><td>{{ v.id }}</td><td class="l">{{ v.check }}</td><td class="{{ 'pass' if v.status == 'PASS' else 'fail' }}">{{ v.status }}</td><td class="l" style="font-size:8pt">{{ v.detail }}</td></tr>{% endfor %}
 <tr><td>8</td><td class="l">Commentary checked against data (numbers, direction, reasons, coverage, length)</td><td class="{{ 'pass' if check.status == 'PASS' else 'fail' }}">{{ check.status }}</td><td class="l" style="font-size:8pt">{{ check.numbers_checked }} numbers verified, {{ check.errors|length }} errors</td></tr>
@@ -250,6 +254,7 @@ TEMPLATE = r"""<!DOCTYPE html>
 </table>
 <ul class="note">{% for n in c.data_notes %}<li>{{ n }}</li>{% endfor %}</ul>
 <p class="note">Materiality: variance above AED 50,000 and above 5% (unrounded); unbudgeted lines above AED 50,000. Sign convention: revenue positive, expenses negative; positive variance is favourable.</p>
+</section>
 <footer>FAI Sub. Agent · engine v{{ h.engine_version }} · {{ h.data_notice }}</footer>
 </div></body></html>"""
 
@@ -334,7 +339,7 @@ def build(res: dict, com: dict, check: dict, backtest: dict | None = None) -> st
         kpis.append({"lab": "Full-year outlook", "val": f"AED {fm(o_['latest_estimate'])}m",
                      "var": f"{sgn_m(o_['le_vs_budget'])} ({sgn_p(o_['le_vs_budget'] / abs(o_['fy_budget']))})",
                      "cls": cls(o_["le_vs_budget"]), "arrow": arrow(o_["le_vs_budget"]),
-                     "sub": f"FY budget AED {fm(o_['fy_budget'])}m"})
+                     "sub": f"Operating profit; FY budget AED {fm(o_['fy_budget'])}m"})
 
     cat_rows, gp_rows = [], []
     for c in [x for x in res["revenue_by_category"] if x["category"] != "Intercompany"]:

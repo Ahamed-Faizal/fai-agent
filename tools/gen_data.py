@@ -79,9 +79,9 @@ BEV_SKUS = [
     ("MSB-3003", "Ginger Ale 330ml x24", "Carbonates", "HoReCa", "CASE", 70000, 42.00, 25.00, 1.02, 1.00, 1.00, None),
     ("MSB-4001", "Energy Drink 250ml x24", "Energy", "Retail", "CASE", 150000, 96.00, 52.00, 1.09, 0.94, 1.01, None),
     ("MSB-4002", "Energy Drink Sugar-Free 250ml x24", "Energy", "Retail", "CASE", 60000, 98.00, 53.00, 0.78, 1.00, 1.00, None),
-    ("MSB-5001", "Iced Tea Peach 500ml x12", "RTD Tea & Coffee", "Retail", "CASE", 120000, 30.00, 17.50, 0.96, 1.00, 1.03, None),
-    ("MSB-5002", "Cold Brew Coffee 250ml x12", "RTD Tea & Coffee", "HoReCa", "CASE", 45000, 84.00, 46.00, 1.18, 1.00, 1.00, None),
-    ("MSB-5003", "Karak Chai RTD 250ml x12", "RTD Tea & Coffee", "Retail", "CASE", 0, 0.00, 0.00, 1.00, 1.00, 1.00, "new_launch"),
+    ("MSB-5001", "Iced Tea Peach 500ml x12", "Ready-to-Drink Tea & Coffee", "Retail", "CASE", 120000, 30.00, 17.50, 0.96, 1.00, 1.03, None),
+    ("MSB-5002", "Cold Brew Coffee 250ml x12", "Ready-to-Drink Tea & Coffee", "HoReCa", "CASE", 45000, 84.00, 46.00, 1.18, 1.00, 1.00, None),
+    ("MSB-5003", "Karak Chai 250ml x12", "Ready-to-Drink Tea & Coffee", "Retail", "CASE", 0, 0.00, 0.00, 1.00, 1.00, 1.00, "new_launch"),
 ]
 
 # ---------------------------------------------------------------- G&A charts

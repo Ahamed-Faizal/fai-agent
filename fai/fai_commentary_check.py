@@ -171,7 +171,20 @@ def style_errors(texts) -> list:
         for phrase in ("unit costs cost", "unit cost cost", "rice unit costs"):
             if phrase in low:
                 errs.append({"rule": "plain_language", "where": loc, "detail": f"unclear wording: '{phrase}'"})
+        # MIS review 10 Dec: never a bare "forecast": say forecast of what (operating profit, revenue ...)
+        for sent in re.split(r"(?<=[.;!?])\s+", low):
+            if (re.search(r"\bforecast", sent) or re.search(r"\b(outlook|latest estimate)\b[^.;]*\baed\b", sent)) \
+                    and not FORECAST_MEASURE_RE.search(sent):
+                errs.append({"rule": "vague_forecast", "where": loc,
+                             "detail": "say what is forecast, e.g. 'forecast operating profit' or 'forecast revenue'"})
+            if re.search(r"\b(is|are) forecast(ed)?\b", sent):
+                errs.append({"rule": "vague_forecast", "where": loc,
+                             "detail": "write 'forecast operating profit is ...', not '... is forecast ...'"})
     return errs
+
+
+FORECAST_MEASURE_RE = re.compile(r"\b(profit|revenue|sales|margin|costs?|payroll|g&a|expenses|headcount|volumes?|"
+                                 r"cash|price|prices)\b")
 
 
 def _in(val: float, pool: set, tol: float) -> bool:
