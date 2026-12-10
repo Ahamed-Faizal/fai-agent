@@ -28,7 +28,7 @@ from datetime import datetime, timedelta, timezone
 
 API = "https://api.resend.com/emails"
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$")
-MAX_PER_SESSION = 8          # emails a browser session may trigger (a full demo run uses 5)
+MAX_PER_SESSION = 12         # emails a browser session may trigger (a full demo run uses 5; re-runs send by themselves)
 MAX_PER_DAY = 50             # across the whole app (Resend free plan: 100 a day)
 TOKEN_HOURS = 24
 

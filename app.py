@@ -116,8 +116,42 @@ def request_approval(slot, kind, ref, role, title, intro, rows, attachments=None
     return r["ok"]
 
 
-def waiting_box(slot, apply):
-    """Shows the pending email approval and polls every 4 seconds; apply(item) runs once on the decision."""
+def apply_email_decisions() -> int:
+    """Applies every decision made from an email, whichever page is open (run at the top of each app run).
+    Slots: 'pack-<code>-v<version>' (Finance Manager) and 'query-<i>' (Group Finance Manager)."""
+    done = 0
+    for slot, token in list(mail_slots().items()):
+        it = approval_store().get(token)
+        if it is None or it["status"] in ("Pending", "Expired", "Cancelled"):
+            continue
+        mail_slots().pop(slot, None)
+        kind, _, rest = slot.partition("-")
+        if kind == "pack":
+            _apply_pack_decision(int(rest.split("-v")[0]), it)
+        elif kind == "query":
+            _apply_query_decision(int(rest), it)
+        done += 1
+    return done
+
+
+def email_watch():
+    """Sidebar line that checks the open email approvals every 4 seconds and refreshes the app on a decision."""
+    if not mail_slots():
+        return
+
+    @st.fragment(run_every=4)
+    def _watch():
+        items = [approval_store().get(t) for t in mail_slots().values()]
+        if any(it and it["status"] not in ("Pending", "Expired", "Cancelled") for it in items):
+            st.rerun(scope="app")
+        n = sum(1 for it in items if it and it["status"] == "Pending")
+        if n:
+            st.caption(f"📧 {n} approval email(s) waiting – the app updates by itself.")
+    _watch()
+
+
+def waiting_box(slot, apply=None):
+    """Shows a pending email approval. Decisions are applied by apply_email_decisions (any page)."""
     token = mail_slots().get(slot)
     if not token:
         return
@@ -135,8 +169,6 @@ def waiting_box(slot, apply):
                     "Open the email and click Approve or Send back – this page updates by itself. "
                     "Not there? Check the spam folder.")
             return
-        mail_slots().pop(slot, None)
-        apply(it)
         st.rerun(scope="app")
     _poll()
     if st.button("Cancel the email request", key=f"cancel-{slot}"):
@@ -228,6 +260,7 @@ def sidebar():
         if mail_cfg():
             st.divider()
             st.markdown("**Approvals by email**")
+            email_watch()
             st.text_input("Your email address", key="mail_to", placeholder="you@example.com",
                           help="In this demo you play every approver. FAI emails the approval requests here.")
             st.checkbox("Send me the approval emails", key="mail_on",
@@ -297,9 +330,11 @@ digraph {
    FAI builds the MIS and BRM and sends the pack to the Finance Manager by itself (by email if you turn that on).
 2. **Finance Manager approval** – review each pack, download the MIS and BRM, approve.
    For Mirage Sips, the *demo helper* applies two manual edits a Finance Manager might make.
-3. **Group review** – FAI Grp. Agent finds discrepancies, blocks consolidation and drafts a query email; approve it.
-4. Load the **corrected Mirage Sips extract**, approve it again, and re-run the group review – now clean.
-5. **Consolidate** and download the group MIS and BRM.
+3. **Group review** – starts by itself once both packs are approved. FAI Grp. Agent finds discrepancies, blocks
+   consolidation and drafts a query email; the Group Finance Manager approves it before it goes out.
+4. Load the **corrected Mirage Sips extract** and approve it again. The review re-runs by itself – now clean – and
+   FAI consolidates and builds the group MIS and BRM.
+5. Open the **group pack** and download the group MIS and BRM.
 6. **Ask FAI** anything about the results, including what-ifs such as "what if rice costs rise 10%?". See cost and
    time per step in the **Execution log**.
 """)
@@ -604,6 +639,7 @@ def page_fm():
                     approval_store().cancel(mail_slots().pop(slot, ""))
                     s["packs"][code] = wf.approve(pkg, P.ENTITIES[code]["fm"])
                     log("approved", P.ENTITIES[code]["fm"], f"{ent_name(code)} v{h['report_version']}")
+                    _after_approval()
                     st.rerun()
             with c2:
                 why = st.text_area("Reason for rejection", key=f"why-{code}",
@@ -614,7 +650,8 @@ def page_fm():
                     log("rejected", P.ENTITIES[code]["fm"], f"{ent_name(code)}: {why}")
                     st.rerun()
     elif h["status"] == "Approved":
-        st.success(f"Approved by {h['approved_by']} at {h['approved_at']} UTC. Sent to FAI Grp. Agent.")
+        st.success(f"Approved by {h['approved_by']} at {h['approved_at']} UTC. Sent to FAI Grp. Agent, which "
+                   "starts the group review by itself once every pack is approved.")
         st.button("Next: group review →", on_click=go, args=(PAGES[3],))
     else:
         rounds = sum(1 for e in pkg["audit_log"] if e["event"] == "rejected")
@@ -664,6 +701,7 @@ def _apply_pack_decision(code, it):
     if it["decision"] == "approve":
         s["packs"][code] = wf.approve(pkg, who)
         log("approved", who, f"{ent_name(code)} v{pkg['header']['report_version']} – approved from the email")
+        _after_approval()
     else:
         s["packs"][code] = wf.reject(pkg, who, it["comment"])
         log("rejected", who, f"{ent_name(code)}: {it['comment']}")
@@ -697,6 +735,102 @@ def _apply_query_decision(i, it):
     log("query_email_sent", who, e["subject"] + (" – delivered by email" if r["ok"] else " – email failed, simulated"))
 
 
+def _reviewed_versions(rev) -> dict:
+    return {int(c): e.get("report_version") for c, e in (rev or {}).get("entities", {}).items()}
+
+
+def _run_group_review(auto=False):
+    """FAI Grp. Agent review: checks, query email drafts, and the next step. Code only, no Claude call."""
+    s = S()
+    prev = s["reviews"][-1] if s["reviews"] else None
+    rev = P.group_review([s["packs"][c] for c in P.ENTITIES], previous=prev)
+    s["reviews"].append(rev)
+    s["cons"], s["group"], s["group_files"], s["group_draft"] = None, None, None, None
+    s["emails"] += P.query_emails(rev)
+    log("group_review", "FAI Grp. Agent", f"{rev['status']}: {len(rev['discrepancies'])} discrepancies"
+        + (" (started automatically: every pack approved)" if auto else ""))
+    if rev["status"] == "Clean":
+        s["auto_cons"] = True  # consolidation is the agent's own work: it starts on the next run of the app
+    elif email_on():  # each query still needs the Group Finance Manager's approval before it goes out
+        for i, e in enumerate(s["emails"]):
+            if e["status"].startswith("Draft") and f"query-{i}" not in mail_slots():
+                _email_query_request(i, f"query-{i}")
+    return rev
+
+
+def _after_approval():
+    """Called after every Finance Manager approval: once all packs are approved, FAI Grp. Agent starts by itself."""
+    s = S()
+    if not all(status_of(c) == "Approved" for c in P.ENTITIES):
+        return
+    now = {c: s["packs"][c]["header"]["report_version"] for c in P.ENTITIES}
+    if s["reviews"] and _reviewed_versions(s["reviews"][-1]) == now:
+        return  # these versions were already reviewed
+    _run_group_review(auto=True)
+
+
+def _consolidate(box):
+    """Consolidate, have Claude write the group commentary, and build the group MIS and BRM. Returns True if done."""
+    s = S()
+    rev = s["reviews"][-1]
+    s["group_draft"] = None
+    packs = [s["packs"][c] for c in P.ENTITIES]
+    over = s["override"] if rev["status"] != "Clean" else None
+    cons = P.consolidate(packs, rev, override_by=over)
+    st.write("Mapped to the group chart, eliminated intercompany sales, balances, dividends and the investment.")
+    client = live_client()
+    st.write("Claude is writing the group commentary…" if client else "Loading demo commentary…")
+    try:
+        out = P.group_commentary(cons, client=client, model=secret("FAI_MODEL", llm.DEFAULT_MODEL),
+                                 effort=secret("FAI_EFFORT", llm.DEFAULT_EFFORT),
+                                 demo=None if client else P.demo_commentary(None))
+    except Exception as e:  # API or network error
+        box.update(label="Claude could not be reached", state="error")
+        st.error(f"Claude API error: {e}")
+        return False
+    record_calls("Group commentary", out)
+    s["cons"] = cons
+    if out["status"] != "PASS":
+        box.update(label="Group commentary failed the check – needs a person", state="error")
+        s["group_draft"] = out if client else None
+        if not client:
+            show_check(out["check"])
+            st.caption("The demo commentary only matches the clean, resubmitted demo data. Switch to "
+                       "Live Claude or resolve the discrepancies first.")
+        return False
+    s["group"] = out
+    log("consolidated", "FAI Grp. Agent", "group pack ready")
+    st.write("Building the group MIS report and Group BRM deck…")
+    _build_group_files()
+    box.update(label="Group pack ready", state="complete")
+    return True
+
+
+def _build_group_files():
+    s = S()
+    sent = [e for e in s["emails"] if not e["status"].startswith("Draft")]
+    try:
+        s["group_files"] = {k: str(v) for k, v in P.render_group(
+            s["cons"], s["group"]["commentary"], s["group"]["check"], s["reviews"][0], sent,
+            Path(s["workdir"]) / "group").items()}
+        log("reports_built", "FAI Grp. Agent", "group MIS + BRM")
+    except Exception as e:  # noqa: BLE001 - the button on page 4 can build them again
+        log("reports_failed", "FAI Grp. Agent", str(e))
+
+
+def auto_consolidate():
+    """Runs at the top of the app when a clean review has asked for it, on whichever page the user is."""
+    s = S()
+    if not s.pop("auto_cons", False) or s["group"] is not None or not s["reviews"] \
+            or s["reviews"][-1]["status"] != "Clean":
+        return
+    with st.status("Group review clean – FAI Grp. Agent is consolidating…", expanded=True) as box:
+        done = _consolidate(box)
+    if done:
+        st.success("Group pack ready: consolidation, group commentary, group MIS and Group BRM deck.")
+        st.button("Open the group pack →", type="primary", on_click=go, args=(PAGES[4],), key="auto-cons-open")
+
+
 def page_group():
     st.title("3 · Group review & queries")
     st.caption("Who acts: FAI Grp. Agent checks; the Group Finance Manager approves every query email.")
@@ -707,18 +841,18 @@ def page_group():
     ready = all(status_of(c) == "Approved" for c in P.ENTITIES)
     pending = [ent_name(c) for c in P.ENTITIES if status_of(c) == "Pending approval"]
     if pending:
-        st.info(f"Waiting for Finance Manager approval: {', '.join(pending)}. Approve, then run the group review.")
+        st.info(f"Waiting for Finance Manager approval: {', '.join(pending)}. The group review starts by itself "
+                "once every pack is approved.")
         st.button("Go to Finance Manager approval →", on_click=go, args=(PAGES[2],), key="goto-fm")
     elif not ready:
         st.info("The group review starts when every subsidiary pack is approved by its Finance Manager.")
-    if st.button("Run FAI Grp. Agent review", type="primary", disabled=not ready):
-        prev = s["reviews"][-1] if s["reviews"] else None
-        rev = P.group_review([s["packs"][c] for c in P.ENTITIES], previous=prev)
-        s["reviews"].append(rev)
-        s["cons"], s["group"], s["group_files"], s["group_draft"] = None, None, None, None
-        new = P.query_emails(rev)
-        s["emails"] += new
-        log("group_review", "FAI Grp. Agent", f"{rev['status']}: {len(rev['discrepancies'])} discrepancies")
+    if ready and not s["reviews"]:
+        _after_approval()  # e.g. packs approved before this version of the app
+        st.rerun()
+    if st.button("Run FAI Grp. Agent review again" if s["reviews"] else "Run FAI Grp. Agent review",
+                 disabled=not ready, help="FAI runs the review by itself when the last pack is approved. "
+                 "Use this to run it again."):
+        _run_group_review()
         st.rerun()
     if not s["reviews"]:
         return
@@ -767,8 +901,9 @@ def page_group():
             for e in sent:
                 st.markdown(f"**{e['subject']}** · {e['status']} · {e.get('sent_at', '')}")
     if rev["status"] == "Clean":
-        st.success("Review clean: consolidation can run.")
-        st.button("Next: consolidate →", type="primary", on_click=go, args=(PAGES[4],))
+        st.success("Review clean: FAI Grp. Agent consolidates by itself." if s["group"] is None else
+                   "Review clean and the group pack is ready.")
+        st.button("Open the group pack →", type="primary", on_click=go, args=(PAGES[4],))
         return
     st.warning("Consolidation is blocked until the subsidiary corrects the data and resubmits (or the Group FM "
                "overrides with the open items noted).")
@@ -820,38 +955,12 @@ def page_cons():
                 st.rerun()
         st.caption("Or run the consolidation again to get a fresh draft.")
     if s["group"] is None:
-        if st.button("Consolidate and write the group report", type="primary"):
-            s["group_draft"] = None
+        if st.button("Consolidate and write the group report", type="primary",
+                     help="Starts by itself after a clean review; use this after an override or to run it again."):
             with st.status("FAI Grp. Agent consolidating…", expanded=True) as box:
-                packs = [s["packs"][c] for c in P.ENTITIES]
-                over = s["override"] if rev["status"] != "Clean" else None
-                cons = P.consolidate(packs, rev, override_by=over)
-                st.write("Mapped to the group chart, eliminated intercompany sales and purchases.")
-                client = live_client()
-                st.write("Claude is writing the group commentary…" if client else "Loading demo commentary…")
-                try:
-                    out = P.group_commentary(cons, client=client, model=secret("FAI_MODEL", llm.DEFAULT_MODEL),
-                                             effort=secret("FAI_EFFORT", llm.DEFAULT_EFFORT),
-                                             demo=None if client else P.demo_commentary(None))
-                except Exception as e:
-                    box.update(label="Claude could not be reached", state="error")
-                    st.error(f"Claude API error: {e}")
-                    return
-                record_calls("Group commentary", out)
-                s["cons"] = cons
-                if out["status"] != "PASS":
-                    box.update(label="Group commentary failed the check – needs a person", state="error")
-                    s["group_draft"] = out if client else None
-                    if not client:
-                        show_check(out["check"])
-                        st.caption("The demo commentary only matches the clean, resubmitted demo data. Switch to "
-                                   "Live Claude or resolve the discrepancies first.")
-                        return
-                    st.rerun()
-                s["group"] = out
-                log("consolidated", "FAI Grp. Agent", "group pack ready")
-                box.update(label="Group pack ready", state="complete")
-            st.rerun()
+                done = _consolidate(box)
+            if done or s["group_draft"]:
+                st.rerun()
         return
     cons, com = s["cons"], s["group"]["commentary"]
     g = cons["pnl"]["group"]
@@ -872,10 +981,7 @@ def page_cons():
     if not s["group_files"]:
         if st.button("Build group MIS and Group BRM deck"):
             with st.spinner("Building PDF and PowerPoint…"):
-                sent = [e for e in s["emails"] if not e["status"].startswith("Draft")]
-                s["group_files"] = {k: str(v) for k, v in P.render_group(
-                    cons, com, s["group"]["check"], s["reviews"][0], sent, Path(s["workdir"]) / "group").items()}
-                log("reports_built", "FAI Grp. Agent", "group MIS + BRM")
+                _build_group_files()
             st.rerun()
     else:
         downloads(s["group_files"], "group")
@@ -1037,7 +1143,9 @@ if "_goto" in st.session_state:
     st.session_state.page = st.session_state.pop("_goto")
 if "page" not in st.session_state:
     st.session_state.page = PAGES[0]
+apply_email_decisions()
 sidebar()
+auto_consolidate()
 {PAGES[0]: page_overview, PAGES[1]: page_sub, PAGES[2]: page_fm, PAGES[3]: page_group,
  PAGES[4]: page_cons, PAGES[5]: page_ask, PAGES[6]: page_log}[st.session_state.page]()
 st.caption("FAI prototype · synthetic data only · code calculates, Claude interprets, people approve.")
