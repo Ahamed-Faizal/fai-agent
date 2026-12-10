@@ -293,7 +293,8 @@ digraph {
     st.divider()
     st.markdown("### Try it in 5 minutes")
     st.markdown("""
-1. **Run FAI Sub. Agent** for *Dune & Date Foods* and for *Mirage Sips* (first submission).
+1. **Run FAI Sub. Agent** for *Dune & Date Foods* and for *Mirage Sips* (first submission). When the checks pass,
+   FAI builds the MIS and BRM and sends the pack to the Finance Manager by itself (by email if you turn that on).
 2. **Finance Manager approval** – review each pack, download the MIS and BRM, approve.
    For Mirage Sips, the *demo helper* applies two manual edits a Finance Manager might make.
 3. **Group review** – FAI Grp. Agent finds discrepancies, blocks consolidation and drafts a query email; approve it.
@@ -358,13 +359,39 @@ def run_sub(code, extract, assumptions, version, data_version=None):
             log("commentary_needs_person", "FAI Sub. Agent", f"{ent_name(code)}: {len(out['check']['errors'])} issues")
             return
         _submit_pack(code, prep, out)
-        box.update(label=f"{ent_name(code)} pack ready for Finance Manager approval", state="complete")
+        st.write("Building the MIS report and BRM deck"
+                 + (f" and emailing the Finance Manager ({st.session_state.mail_to})…" if email_on() else "…"))
+        _hand_to_fm(code)
+        box.update(label=f"{ent_name(code)} pack sent for Finance Manager approval", state="complete")
     return True
+
+
+def _hand_to_fm(code):
+    """After a clean run the agent finishes the hand-off itself: builds the MIS report and BRM deck and, with email
+    approvals on, emails the Finance Manager. People still approve; nobody has to press a button to ask them."""
+    s = S()
+    pkg = s["packs"].get(code)
+    if not pkg or pkg["header"]["status"] != "Pending approval":
+        return
+    h = pkg["header"]
+    if code not in s["files"]:
+        try:
+            s["files"][code] = {k: str(v) for k, v in
+                                P.render_sub(pkg, Path(s["workdir"]) / f"{code}_v{h['report_version']}").items()}
+            log("reports_built", "FAI Sub. Agent", f"{ent_name(code)} MIS + BRM")
+        except Exception as e:  # noqa: BLE001 - the Finance Manager can still build them on the approval page
+            log("reports_failed", "FAI Sub. Agent", f"{ent_name(code)}: {e}")
+    if email_on():
+        slot = f"pack-{code}-v{h['report_version']}"
+        if slot not in mail_slots():
+            _email_pack_request(code, slot)
 
 
 def _submit_pack(code, prep, out):
     s = S()
     old = s["packs"].get(code)
+    if old:  # an approval email for the previous version must not approve this one
+        approval_store().cancel(mail_slots().pop(f"pack-{code}-v{old['header']['report_version']}", ""))
     carry = [e for e in (old or {}).get("audit_log", []) if e["event"] in ("rejected", "escalated")]
     pkg = P.submit(prep, out["commentary"], carry_audit=carry)
     s["packs"][code] = pkg
@@ -432,9 +459,20 @@ def page_sub():
                         prep["commentary_result"] = res
                         if res["status"] == "PASS":
                             _submit_pack(code, prep, res)
+                            _hand_to_fm(code)
                         st.rerun()
-    if S()["packs"].get(code, {}).get("header", {}).get("status") == "Pending approval":
-        st.button("Next: Finance Manager approval →", type="primary", on_click=go, args=(PAGES[2],))
+    pk = S()["packs"].get(code)
+    if pk and pk["header"]["status"] == "Pending approval":
+        v = pk["header"]["report_version"]
+        if f"pack-{code}-v{v}" in mail_slots():
+            st.success(f"FAI sent v{v} to the Finance Manager: approval email with the MIS report attached went to "
+                       f"{st.session_state.mail_to}. Approve or send back from the email.")
+        else:
+            st.success(f"FAI sent v{v} to the Finance Manager for approval. The MIS report and BRM deck are ready "
+                       "on the approval page.")
+        waiting_box(f"pack-{code}-v{v}", lambda it, code=code: _apply_pack_decision(code, it))
+        st.caption("In this demo you also play the Finance Manager.")
+        st.button("Open the Finance Manager's view →", on_click=go, args=(PAGES[2],))
 
 
 def _kpis(pkg):
@@ -553,7 +591,8 @@ def page_fm():
         if email_on():
             if slot not in mail_slots():
                 if st.button(f"📧 Email the approval request to {st.session_state.mail_to}", type="primary",
-                             key=f"mailreq-{code}"):
+                             key=f"mailreq-{code}", help="FAI emails this automatically after a run when email "
+                             "approvals are on. Use this if email was turned on later or the email failed."):
                     _email_pack_request(code, slot)
                     st.rerun()
             waiting_box(slot, lambda it, code=code: _apply_pack_decision(code, it))
@@ -964,6 +1003,10 @@ def page_approval(token: str):
     st.table(pd.DataFrame(sm["rows"], columns=["", "Value"]).set_index(""))
     if sm.get("extra_text"):
         st.text_area("Email for review", sm["extra_text"], height=220, disabled=True)
+    if it["status"] == "Cancelled":
+        st.info("This request is no longer open: FAI sent a newer version, or the decision was made in the app. "
+                "Use the latest email.")
+        st.stop()
     if it["status"] != "Pending":
         st.info(f"Decision recorded: **{it['status']}** at {(it['decided_at'] or '')[:16].replace('T', ' ')} UTC."
                 + (f" Comment: {it['comment']}" if it.get("comment") else ""))
