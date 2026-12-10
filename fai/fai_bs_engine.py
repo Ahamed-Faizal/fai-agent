@@ -33,7 +33,8 @@ TOP_N = 5
 MIN_RISK_LISTED = 10_000           # smaller amounts at risk are counted in the total but not named
 
 LINE_ORDER = ["Cash and bank", "Trade receivables", "Intercompany receivables", "Inventory",
-              "Prepayments and other receivables", "Property, plant and equipment", "Trade payables",
+              "Prepayments and other receivables", "Property, plant and equipment", "Investment in subsidiaries",
+              "Trade payables",
               "Intercompany payables", "Accruals and other payables", "End-of-service benefits", "Share capital",
               "Retained earnings", "Profit for the period"]
 WORKING_CAPITAL = {"Trade receivables": 1, "Intercompany receivables": 1, "Inventory": 1,
@@ -399,6 +400,26 @@ def consolidate(packages: list[dict], group_pnl: dict, short: dict) -> dict | No
         elim[col] = {"receivable": r2(rec), "payable": r2(pay), "difference": r2(rec - pay)}
     for name in ("Intercompany receivables", "Intercompany payables"):
         lines.pop(name, None)
+    # head office: investment in subsidiaries against their share capital; dividends received against
+    # the subsidiaries' retained earnings (the dividend income is inside the head office's profit)
+    hq = next((p for p in packs if p.get("is_head_office")), None)
+    subs = [p for p in packs if not p.get("is_head_office")]
+    inv_elim = {"open": 0.0, "close": 0.0}
+    div_elim = 0.0
+    if hq:
+        inv = lines.pop("Investment in subsidiaries", {"open": 0.0, "close": 0.0})
+        sub_sc = {col: sum(l[col] for p in subs for l in p["balance_sheet"]["statement"]["lines"]
+                           if l["line"] == "Share capital") for col in ("open", "close")}
+        for col in ("open", "close"):
+            inv_elim[col] = inv[col]
+            lines["Share capital"][col] -= sub_sc[col]
+            if abs(inv[col] - sub_sc[col]) > TOL:      # shown openly; BS-G5 fails
+                lines.setdefault("Goodwill / investment difference", {
+                    "section": "Assets", "line": "Goodwill / investment difference", "open": 0.0, "close": 0.0})
+                lines["Goodwill / investment difference"][col] = inv[col] - sub_sc[col]
+        div_elim = hq["balance_sheet"]["dividend_income"]
+        lines["Profit for the period"]["close"] -= div_elim
+        lines["Retained earnings"]["close"] += div_elim
     if any(abs(elim[c]["difference"]) > TOL for c in elim):       # only possible with an override: shown openly
         lines["Intercompany difference (unreconciled)"] = {
             "section": "Assets", "line": "Intercompany difference (unreconciled)",
@@ -423,15 +444,19 @@ def consolidate(packages: list[dict], group_pnl: dict, short: dict) -> dict | No
     if abs(ic_net) > TOL:
         op_items["Intercompany settlement difference"] = ic_net
     cfo = sum(op_items.values())
-    capex = sum(cf["investing"][0]["amount"] for cf in cfs)
-    div = sum(cf["financing"][0]["amount"] for cf in cfs)
+    capex = sum(x["amount"] for cf in cfs for x in cf["investing"] if not x.get("intra_group"))
+    if hq:    # the subsidiaries' dividends go to the head office: eliminated; only the head office pays out
+        div = sum(x["amount"] for x in hq["balance_sheet"]["cash_flow"]["financing"])
+    else:
+        div = sum(cf["financing"][0]["amount"] for cf in cfs)
     cash = next(l for l in out_lines if l["line"] == "Cash and bank")
     op_profit = op_items.get("Operating profit", 0.0)
     cash_flow_ = {"operating": [{"item": k, "amount": r2(v)} for k, v in op_items.items()],
                   "cash_from_operations": r2(cfo),
                   "cash_conversion_pct": round(cfo / op_profit * 100, 1) if op_profit else None,
                   "investing": [{"item": "Purchase of property, plant and equipment", "amount": r2(capex)}],
-                  "financing": [{"item": "Dividends paid to head office (outside this report)", "amount": r2(div)}],
+                  "financing": [{"item": "Dividends paid to shareholders" if hq else
+                                 "Dividends paid to head office (outside this report)", "amount": r2(div)}],
                   "free_cash_flow": r2(cfo + capex), "net_movement": r2(cfo + capex + div),
                   "opening_cash": cash["open"], "closing_cash": cash["close"], "cash_movement": cash["movement"],
                   "difference": r2(cfo + capex + div - cash["movement"])}
@@ -484,6 +509,11 @@ def consolidate(packages: list[dict], group_pnl: dict, short: dict) -> dict | No
                     "item": ", ".join(x["description"] for x in top_exp if x["at_risk"] >= MIN_RISK_LISTED),
                     "impact": f"{aed(exp_['at_risk_total'])} stock likely to expire unsold",
                     "in_forecast": "No (no write-off assumed)", "owner": "Supply chain"})
+    checks = ([
+        {"id": "BS-G5", "check": "Head office investment eliminated against the subsidiaries' share capital",
+         "status": "PASS" if "Goodwill / investment difference" not in lines else "FAIL",
+         "detail": f"Investment AED {inv_elim['close']:,.0f}; dividends of AED {div_elim:,.0f} eliminated against "
+                   f"retained earnings"}] if hq else [])
     checks = [
         {"id": "BS-G1", "check": "Group balance sheet balances at both dates",
          "status": "PASS" if all(abs(tot["assets"][k] - tot["liabilities"][k] - tot["equity"][k]) <= TOL * 2
@@ -502,9 +532,12 @@ def consolidate(packages: list[dict], group_pnl: dict, short: dict) -> dict | No
         {"id": "BS-G4", "check": "Group cash flow explains the movement in cash",
          "status": "PASS" if abs(cash_flow_["difference"]) <= TOL * 2 else "FAIL",
          "detail": f"Cash flow AED {cash_flow_['net_movement']:,.0f} vs movement AED {cash['movement']:,.0f}"},
-    ]
-    return {"basis": "Group = Dune & Date Foods + Mirage Sips with intercompany balances eliminated. The parent "
-                     "(1000) is not modelled: equity is the subsidiaries' combined equity.",
+    ] + checks
+    return {"basis": ("Group = head office (1000) + Dune & Date Foods + Mirage Sips, with intercompany balances, "
+                      "the investment in subsidiaries and intra-group dividends eliminated." if hq else
+                      "Group = Dune & Date Foods + Mirage Sips with intercompany balances eliminated. The parent "
+                      "(1000) is not modelled: equity is the subsidiaries' combined equity."),
+            "head_office_eliminations": {"investment": inv_elim, "dividends": r2(div_elim)} if hq else None,
             "days_in_period": days_ytd, "statement": statement_,
             "dashboard": {"cash": {k: cash[k] for k in ("open", "close", "movement")},
                           **{key: {k: L[ln][k] for k in ("open", "close", "movement")}

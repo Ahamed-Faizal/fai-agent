@@ -117,15 +117,15 @@ def _():
 @case("Answer that quotes tool figures passes the checker")
 def _():
     c = _Client([_tool("pnl_summary", {"entity": "group"}),
-                 _text("Group operating profit is AED 13.03m, AED 6.32m behind budget.")])
+                 _text("Group operating profit is AED 8.12m, AED 6.43m behind budget.")])
     r = A.ask(c, "How is the group doing?", D, effort=None)
     assert r["status"] == "PASS" and r["check"]["numbers_checked"] == 2, r["check"]
 
 
 @case("Invented number is sent back once and fixed", "Challenging")
 def _():
-    c = _Client([_tool("pnl_summary", {"entity": "group"}), _text("Operating profit is AED 13.10m."),
-                 _text("Operating profit is AED 13.03m.")])
+    c = _Client([_tool("pnl_summary", {"entity": "group"}), _text("Operating profit is AED 8.19m."),
+                 _text("Operating profit is AED 8.12m.")])
     r = A.ask(c, "x", D, effort=None)
     assert r["status"] == "PASS" and [x.get("check") for x in r["calls"]][-2:] == ["FAIL", "PASS"]
 

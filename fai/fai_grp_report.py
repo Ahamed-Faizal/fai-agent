@@ -161,9 +161,9 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 </section><section class="sec"><h2>7. Operating costs and headcount</h2>
 <p>{{ c.sections.costs }}</p>
 <h3>G&amp;A by group account – material accounts</h3>
-<table><tr><th>Group account</th><th>{{ names[codes[0]] }}</th><th>{{ names[codes[1]] }}</th><th class="grp">Group actual</th><th class="grp">Group budget</th><th class="grp">Variance</th><th class="grp">Var %</th><th></th></tr>
-{% for r in ga_rows %}<tr class="{{ 'memo' if r.other else '' }}"><td class="l">{{ r.code }} {{ r.name }}</td><td>{{ r.e1 }}</td><td>{{ r.e2 }}</td><td class="g">{{ r.act }}</td><td>{{ r.bud }}</td><td class="{{ r.cls }}">{{ r.var }}</td><td class="{{ r.cls }}">{{ r.pct }}</td><td></td></tr>{% endfor %}
-<tr class="tot"><td>Total G&amp;A</td><td>{{ ga_tot.e1 }}</td><td>{{ ga_tot.e2 }}</td><td>{{ ga_tot.act }}</td><td>{{ ga_tot.bud }}</td><td class="{{ ga_tot.cls }}">{{ ga_tot.var }}</td><td class="{{ ga_tot.cls }}">{{ ga_tot.pct }}</td><td></td></tr>
+<table><tr><th>Group account</th>{% for code in codes %}<th>{{ names[code] }}</th>{% endfor %}<th class="grp">Group actual</th><th class="grp">Group budget</th><th class="grp">Variance</th><th class="grp">Var %</th><th></th></tr>
+{% for r in ga_rows %}<tr class="{{ 'memo' if r.other else '' }}"><td class="l">{{ r.code }} {{ r.name }}</td>{% for v in r.ents %}<td>{{ v }}</td>{% endfor %}<td class="g">{{ r.act }}</td><td>{{ r.bud }}</td><td class="{{ r.cls }}">{{ r.var }}</td><td class="{{ r.cls }}">{{ r.pct }}</td><td></td></tr>{% endfor %}
+<tr class="tot"><td>Total G&amp;A</td>{% for v in ga_tot.ents %}<td>{{ v }}</td>{% endfor %}<td>{{ ga_tot.act }}</td><td>{{ ga_tot.bud }}</td><td class="{{ ga_tot.cls }}">{{ ga_tot.var }}</td><td class="{{ ga_tot.cls }}">{{ ga_tot.pct }}</td><td></td></tr>
 </table>
 <p class="note">AED k. Material = variance above 5% and above AED 75k; all other accounts are shown as one line (full list in the subsidiary reports). Local accounts mapped to the group chart of accounts; Mirage Sips' Sundry Expenses were reclassified locally in version 2.</p>
 <h3>Payroll by entity</h3>
@@ -232,13 +232,14 @@ def build(cons, com, rev1, emails, gcheck):
     pnl_rows = []
     for key, label in LINES:
         g = P["group"][key]
-        pnl_rows.append({"label": label, "ents": [fm(P["entities"][c][key]["actual"]) for c in codes],
+        pnl_rows.append({"label": label, "ents": [fm(P["entities"][c][key]["actual"])
+                                                  if P["entities"][c][key]["actual"] else "–" for c in codes],
                          "elim": fm(P["eliminations"][key]["actual"]) if P["eliminations"][key]["actual"] else "–",
                          "act": fm(g["actual"]), "bud": fm(g["budget"]), "var": fm(g["variance"]),
                          "pct": fp(g["variance_pct"]), "cls": cls(g["variance"]),
                          "total": key in ("gross_profit", "operating_result")})
-    ent_gm = {c: f"{P['entities'][c]['gross_profit']['actual'] / P['entities'][c]['revenue']['actual'] * 100:.1f}%"
-              for c in codes}
+    ent_gm = {c: (f"{P['entities'][c]['gross_profit']['actual'] / P['entities'][c]['revenue']['actual'] * 100:.1f}%"
+                  if P['entities'][c]['revenue']['actual'] else "–") for c in codes}
 
     contrib = []
     for x in cons["contribution"]:
@@ -250,7 +251,8 @@ def build(cons, com, rev1, emails, gcheck):
                         "share": f"{x['share_of_group_variance'] * 100:.1f}%"})
     steps = []
     for x in cons["contribution"]:
-        steps.append((f"{x['entity_name']}\nGP", x["gross_profit"]["variance"]))
+        if x["revenue"]["actual"] or x["revenue"]["budget"]:     # the head office has no gross profit
+            steps.append((f"{x['entity_name']}\nGP", x["gross_profit"]["variance"]))
     for c in codes:
         e = P["entities"][c]
         steps.append((f"{names[c]}\nG&A + payroll",
@@ -272,21 +274,19 @@ def build(cons, com, rev1, emails, gcheck):
     ga_rows = []
     for x in sorted([x for x in cons["ga_by_group_account"] if x["material"]], key=lambda r: r["variance"]):
         ga_rows.append({"code": x["group_account"], "name": x["name"],
-                        "e1": fk(x["by_entity"].get(codes[0], 0.0)), "e2": fk(x["by_entity"].get(codes[1], 0.0)),
+                        "ents": [fk(x["by_entity"].get(c, 0.0)) for c in codes],
                         "act": fk(x["actual"]), "bud": fk(x["budget"]), "var": fk(x["variance"]),
                         "pct": fp(x["variance_pct"]), "cls": cls(x["variance"]), "other": False})
     rest = [x for x in cons["ga_by_group_account"] if not x["material"]]
     if rest:   # MIS review 10 Dec: non-material accounts in one line
         tot = {k_: sum(x[k_] for x in rest) for k_ in ("actual", "budget", "variance")}
         ga_rows.append({"code": "", "name": f"All other G&A accounts ({len(rest)})",
-                        "e1": fk(sum(x["by_entity"].get(codes[0], 0.0) for x in rest)),
-                        "e2": fk(sum(x["by_entity"].get(codes[1], 0.0) for x in rest)),
+                        "ents": [fk(sum(x["by_entity"].get(c, 0.0) for x in rest)) for c in codes],
                         "act": fk(tot["actual"]), "bud": fk(tot["budget"]), "var": fk(tot["variance"]),
                         "pct": fp(tot["variance"] / abs(tot["budget"]) if tot["budget"] else None),
                         "cls": cls(tot["variance"]), "other": True})
     gg = P["group"]["ga_expenses"]
-    ga_tot = {"e1": fk(P["entities"][codes[0]]["ga_expenses"]["actual"]),
-              "e2": fk(P["entities"][codes[1]]["ga_expenses"]["actual"]),
+    ga_tot = {"ents": [fk(P["entities"][c]["ga_expenses"]["actual"]) for c in codes],
               "act": fk(gg["actual"]), "bud": fk(gg["budget"]), "var": fk(gg["variance"]),
               "pct": fp(gg["variance_pct"]), "cls": cls(gg["variance"])}
     pay_rows = [{"name": x["entity_name"], "hca": x["closing_headcount"]["actual"], "hcb": x["closing_headcount"]["budget"],

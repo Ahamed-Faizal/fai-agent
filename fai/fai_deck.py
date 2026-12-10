@@ -981,14 +981,17 @@ def group_deck(cons: dict, com: dict, rev1: dict, out: Path):
     for key in ["revenue", "cogs", "gross_profit", "ga_expenses", "payroll", "operating_result"]:
         e = P["eliminations"][key]["actual"]
         a, b = G[key]["actual"], G[key]["budget"]
-        rows.append([LABELS[key]] + [m(P["entities"][c][key]["actual"]) for c in codes] +
+        rows.append([LABELS[key]] + [m(P["entities"][c][key]["actual"]) if P["entities"][c][key]["actual"] else "–"
+                                     for c in codes] +
                     [m(e) if e else "–", m(a), m(b), m(a - b), f"{a / b * 100:.1f}%"])
         cc[(len(rows) - 1, len(codes) + 4)] = col(a - b)
-    rows.append(["Gross margin %"] + [f"{P['entities'][c]['gross_profit']['actual'] / P['entities'][c]['revenue']['actual'] * 100:.1f}%"
+    rows.append(["Gross margin %"] + [(f"{P['entities'][c]['gross_profit']['actual'] / P['entities'][c]['revenue']['actual'] * 100:.1f}%"
+                                       if P['entities'][c]['revenue']['actual'] else "–")
                                       for c in codes] + ["", f"{gm['actual']:.1f}%", f"{gm['budget']:.1f}%",
                                                          f"{gm['variance_pts']:+.1f}%", ""])
     cc[(len(rows) - 1, len(codes) + 4)] = col(gm["variance_pts"] * 1e6)
-    d.table(s, Inches(0.5), Inches(1.55), Inches(12.33), rows, [2.3, 1.5, 1.5, 0.9, 1.3, 1.3, 1.2, 0.9], size=14,
+    d.table(s, Inches(0.5), Inches(1.55), Inches(12.33), rows,
+            [2.1] + [1.35] * len(codes) + [0.85, 1.2, 1.2, 1.1, 0.85], size=14 if len(codes) < 3 else 12,
             bold_rows=(3, 6), color_cells=cc, row_h=0.5, name="Group P&L")
     d.box(s, Inches(0.5), Inches(5.55), Inches(12.33), Inches(1.3), fill=LIGHT, name="P&L takeaway")
     d.bullets(s, Inches(0.7), Inches(5.65), Inches(12.0), Inches(1.2), es["key_messages"][:2], size=14, space=4)
@@ -1028,25 +1031,29 @@ def group_deck(cons: dict, com: dict, rev1: dict, out: Path):
     s = d.slide("Entity contribution | Group", T["entities"], notes=com["sections"]["entities"])
     steps = []
     for x in cons["contribution"]:
-        steps.append((f"{x['entity_name'].split()[0]} GP", x["gross_profit"]["variance"]))
+        if x["revenue"]["actual"] or x["revenue"]["budget"]:      # the head office has no gross profit
+            steps.append((f"{x['entity_name'].split()[0]} GP", x["gross_profit"]["variance"]))
     for c in codes:
         e = P["entities"][c]
-        steps.append((f"{names[c].split()[0]} opex", (e["ga_expenses"]["actual"] - e["ga_expenses"]["budget"]) +
+        steps.append((("HO costs" if names[c] == "Head office" else f"{names[c].split()[0]} opex"),
+                      (e["ga_expenses"]["actual"] - e["ga_expenses"]["budget"]) +
                       (e["payroll"]["actual"] - e["payroll"]["budget"])))
     d.waterfall(s, Inches(0.5), Inches(1.5), Inches(8.0), Inches(4.0), ("Budget", G["operating_result"]["budget"]),
                 steps, ("Actual", G["operating_result"]["actual"]), name="Operating profit bridge")
     d.text(s, Inches(0.5), Inches(5.5), Inches(8.0), Inches(0.3), "Group operating profit bridge, AED m "
            "(axis does not start at zero)", size=10, color=GREY, align=PP_ALIGN.CENTER)
+    n_ = len(cons["contribution"])
+    bh, gap = (1.8, 2.0) if n_ <= 2 else (1.3, 1.42)
     for i, x in enumerate(cons["contribution"]):
-        yy = Inches(1.6 + i * 2.0)
-        d.box(s, Inches(8.85), yy, Inches(3.98), Inches(1.8), fill=LIGHT, name=f"Share {x['entity_name']}")
-        d.text(s, Inches(9.05), yy + Inches(0.1), Inches(3.6), Inches(0.35), x["entity_name"].upper(), size=12,
+        yy = Inches(1.5 + i * gap)
+        d.box(s, Inches(8.85), yy, Inches(3.98), Inches(bh), fill=LIGHT, name=f"Share {x['entity_name']}")
+        d.text(s, Inches(9.05), yy + Inches(0.06), Inches(3.6), Inches(0.3), x["entity_name"].upper(), size=11,
                bold=True, color=TEAL)
-        d.text(s, Inches(9.05), yy + Inches(0.45), Inches(3.6), Inches(0.75), f"{x['share_of_group_variance'] * 100:.1f}%",
-               size=36, bold=True, color=NAVY)
-        d.text(s, Inches(9.05), yy + Inches(1.2), Inches(3.6), Inches(0.5),
+        d.text(s, Inches(9.05), yy + Inches(0.33), Inches(3.6), Inches(0.6), f"{x['share_of_group_variance'] * 100:.1f}%",
+               size=36 if n_ <= 2 else 28, bold=True, color=NAVY)
+        d.text(s, Inches(9.05), yy + Inches(bh - 0.42), Inches(3.6), Inches(0.4),
                f"of the shortfall · {sm(x['operating_result']['variance'])} ({sp_(x['operating_result']['variance_pct'])})",
-               size=12, color=GREY)
+               size=11, color=GREY)
     d.box(s, Inches(0.5), Inches(5.9), Inches(12.33), Inches(0.95), fill=LIGHT, name="Entities takeaway")
     d.text(s, Inches(0.7), Inches(5.95), Inches(12.0), Inches(0.85), com["sections"]["entities"], size=14,
            anchor=MSO_ANCHOR.MIDDLE)

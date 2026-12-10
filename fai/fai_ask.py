@@ -87,7 +87,12 @@ def t_list_entities(d: Data, **_):
         out.append({"entity": e["short"], "code": code,
                     "status": p["header"]["status"] if p else "not run",
                     "report_version": p["header"]["report_version"] if p else None})
+    ho = (d.cons or {}).get("header", {}).get("head_office")
     return {"subsidiaries": out, "group_consolidated": d.cons is not None,
+            "head_office": None if not ho else {
+                "name": ho["name"], "note": "Books kept by Group Finance (no Sub. Agent package). Its costs are in "
+                                            "group operating profit; its dividend income from the subsidiaries is "
+                                            "eliminated."},
             "group_review": d.review["status"] if d.review else "not run",
             "materiality": "Subsidiary: above 5% and above AED 50k. Group: above 5% and above AED 75k."}
 
@@ -425,7 +430,7 @@ def t_review(d: Data, **_):
 def t_contribution(d: Data, **_):
     if not d.cons:
         raise ValueError("The group has not been consolidated yet in this session")
-    return {"operating_profit_variance_by_subsidiary": [
+    return {"operating_profit_variance_by_company": [
         {"entity": c["entity_name"], "operating_profit": _A(c["operating_result"]["actual"]),
          "budget": _A(c["operating_result"]["budget"]), "variance": _V(c["operating_result"]["variance"]),
          "share_of_group_variance": _P(c["share_of_group_variance"])} for c in d.cons["contribution"]],

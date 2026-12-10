@@ -1,23 +1,23 @@
 {
   "executive_summary": {
-    "headline": "Group operating profit AED 13.03m, AED 6.32m (32.7%) behind budget; Mirage Sips accounts for 74.5% of the gap.",
+    "headline": "Group operating profit AED 8.12m, AED 6.43m (44.2%) behind budget; Mirage Sips accounts for 73.3% of the gap.",
     "key_messages": [
       "Revenue AED 169.85m, AED 342k (0.2%) behind: Dune & Date Foods AED 1.47m ahead, Mirage Sips AED 1.81m behind.",
       "Gross margin 34.1% vs 36.7% budget (down 2.6%): higher rice costs and Carbonates price cuts are the largest drivers.",
-      "Payroll AED 989k over, driven by Mirage Sips (AED 1.10m over); G&A AED 757k over.",
-      "Full-year operating profit AED 15.08m, AED 7.03m (31.8%) below budget; two management levers could add AED 252k."
+      "Payroll AED 904k over, driven by Mirage Sips (AED 1.10m over); G&A AED 950k over, including AED 193k at head office.",
+      "Full-year operating profit AED 9.21m, AED 7.14m (43.7%) below budget; two management levers could add AED 252k."
     ]
   },
   "titles": {
-    "pnl": "Group operating profit AED 6.32m behind budget at YTD October",
-    "outlook": "Full-year operating profit forecast AED 7.03m below budget",
-    "entities": "Mirage Sips accounts for 74.5% of the shortfall",
+    "pnl": "Group operating profit AED 6.43m behind budget at YTD October",
+    "outlook": "Full-year operating profit forecast AED 7.14m below budget",
+    "entities": "Mirage Sips accounts for 73.3% of the shortfall",
     "revenue_gp": "Higher rice costs and Carbonates price cuts drive the gross profit gap",
-    "costs": "Costs over budget at Mirage Sips; Dune & Date Foods on track",
-    "eliminations": "Intercompany reconciled and eliminated after one resubmission"
+    "costs": "Costs over budget at Mirage Sips; head-office due diligence fees",
+    "eliminations": "Intercompany, dividends and investment eliminated"
   },
   "sections": {
-    "entities": "Mirage Sips AED 4.71m (43.7%) behind on gross profit, payroll and G&A; Dune & Date Foods AED 1.61m (18.8%) behind on higher rice costs.",
+    "entities": "Mirage Sips AED 4.71m (43.7%) behind; Dune & Date Foods AED 1.61m (18.8%) behind on rice costs; head office costs AED 108k (2.2%) over.",
     "revenue_gp": {
       "overview": "Largest category moves: Dates AED 3.49m ahead and Carbonates AED 2.43m behind.",
       "drivers": [
@@ -83,19 +83,19 @@
         }
       ]
     },
-    "costs": "Four group G&A accounts are material, led by Repairs & Maintenance (AED 250k) and Marketing & Advertising (AED 196k). Mirage Sips payroll AED 1.10m over.",
-    "eliminations": "AED 450k of intercompany sales eliminated against cost of sales; receivable and payable now agree.",
+    "costs": "Four group G&A accounts are material, led by Professional Fees (AED 269k), including one-off head-office due diligence fees (AED 165k). Mirage Sips payroll AED 1.10m over.",
+    "eliminations": "AED 450k of intercompany sales, AED 5.00m of dividends to the head office and its AED 9.00m investment were eliminated.",
     "review": "Four issues in Mirage Sips' first submission were resolved in version 2; the group review is clean."
   },
   "outlook": {
-    "title": "Full-year operating profit forecast AED 7.03m below budget",
-    "overview": "Full-year operating profit AED 15.08m vs AED 22.11m budget. Revenue on budget at AED 201.76m; the gap is gross profit (AED 5.05m) and operating costs.",
+    "title": "Full-year operating profit forecast AED 7.14m below budget",
+    "overview": "Full-year operating profit AED 9.21m vs AED 16.35m budget. Revenue on budget at AED 201.76m; the gap is gross profit (AED 5.05m) and operating costs.",
     "risks_opportunities": [
-      "November–December forecast operating profit AED 2.05m vs AED 2.77m budget: YTD trends continue at both companies.",
+      "November–December forecast operating profit AED 1.09m vs AED 1.81m budget, with head-office costs at budget.",
       "Risks: rice costs until the January price increase; continued competitor price cuts in Carbonates.",
-      "Forecast operating profit: Mirage Sips AED 4.99m below budget; Dune & Date Foods AED 2.04m below."
+      "Forecast operating profit: Mirage Sips AED 4.99m below budget; Dune & Date Foods AED 2.04m below; head office AED 108k below."
     ],
-    "sensitivity": "Rice price increase from 1 December (AED 152k) and a Carbonates recovery (AED 100k) would lift full-year operating profit to AED 15.33m."
+    "sensitivity": "Rice price increase from 1 December (AED 152k) and a Carbonates recovery (AED 100k) would lift full-year operating profit to AED 9.47m."
   },
   "actions": [
     {

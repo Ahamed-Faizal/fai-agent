@@ -209,10 +209,12 @@ def _():
     assert not any("Intercompany" in x for x in lines)
 
 
-@case("Group cash and receivables equal the sum of the subsidiaries (IC excluded)", "Standard")
+@case("Group cash = subsidiaries + head office; receivables = subsidiaries (IC excluded)", "Standard")
 def _():
+    import fai_hq
     subs = [RUN[DDF.name], RUN[MSF2.name]]
-    cash = sum(r["balance_sheet"]["dashboard"]["cash"]["close"] for r in subs)
+    hq_cash = next(l for l in fai_hq.load()["balance_sheet"]["statement"]["lines"] if l["line"] == "Cash and bank")
+    cash = sum(r["balance_sheet"]["dashboard"]["cash"]["close"] for r in subs) + hq_cash["close"]
     assert abs(GBS["dashboard"]["cash"]["close"] - cash) < 0.02
     tr = sum(r["balance_sheet"]["dashboard"]["trade_receivables"]["close"] for r in subs)
     assert abs(GBS["dashboard"]["trade_receivables"]["close"] - tr) < 0.02
@@ -270,6 +272,22 @@ def _():
     assert drv["fm_reason"] and drv["subsidiary_commentary"]
     assert "Ramadan" in gcom["commentary"]["sections"]["revenue_gp"]["drivers"][0]["text"]
     assert "RTD" not in html
+
+
+@case("Head office: books balance, dividends and investment eliminate, group equity = head-office share capital",
+      "Standard")
+def _():
+    import fai_hq
+    hq = fai_hq.load()
+    assert all(c["status"] == "PASS" for c in hq["checks"])
+    assert any(c["id"] == "BS-G5" and c["status"] == "PASS" for c in GBS["checks"])
+    L = {l["line"]: l for l in GBS["statement"]["lines"]}
+    assert "Investment in subsidiaries" not in L and L["Share capital"]["close"] == 10_000_000
+    assert L["Retained earnings"]["open"] == L["Retained earnings"]["close"]     # dividends stay inside the group
+    assert GBS["cash_flow"]["financing"][0]["amount"] == 0 and abs(GBS["cash_flow"]["difference"]) < 0.01
+    # group operating profit includes head-office costs, not its dividend income
+    assert abs(L["Profit for the period"]["close"] - CONS["pnl"]["group"]["operating_result"]["actual"]) < 1
+    assert CONS["pnl"]["entities"]["1000"]["operating_result"]["actual"] == -4_908_000
 
 
 if __name__ == "__main__":

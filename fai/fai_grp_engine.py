@@ -28,7 +28,7 @@ import fai_sub_prompt as sp
 TOL = 1.0
 MAT_PCT, MAT_AED, TOP_N = 0.05, 75_000.0, 5   # group materiality: > 5% and > AED 75k (user decision)
 GROUP = {"code": 1000, "name": "Falcon Crest Group"}
-ENTITY_SHORT = {1100: "Dune & Date Foods", 1200: "Mirage Sips"}
+ENTITY_SHORT = {1100: "Dune & Date Foods", 1200: "Mirage Sips", 1000: "Head office"}
 FM_NAMES = {1100: "Finance Manager, Dune & Date Foods", 1200: "Finance Manager, Mirage Sips",
             1000: "Group Finance Manager, Falcon Crest Group"}
 
@@ -277,14 +277,21 @@ def _line(act, bud, fav_if_pos=True):
 
 
 def consolidate(packages: list[dict], mapping: pd.DataFrame, review_res: dict,
-                override_by: str | None = None) -> dict:
-    """Presentation sign throughout: revenue/GP/operating result +, costs -."""
+                override_by: str | None = None, head_office: dict | None | str = "default") -> dict:
+    """Presentation sign throughout: revenue/GP/operating result +, costs -.
+    head_office: the head-office books (fai_hq); "default" loads data/FCG_1000_HQ_*.xlsx when it exists."""
     open_items = [d for d in review_res["discrepancies"] if d["status"] == "Open" and d["severity"] == "Blocking"]
     if open_items and not override_by:
         raise PermissionError(f"{len(open_items)} open discrepancies: consolidation blocked until resolved "
                               f"(or the Group Finance Manager overrides with open items noted).")
+    if head_office == "default":
+        import fai_hq
+        head_office = fai_hq.load()
     by_code = {p["header"]["company_code"]: p for p in packages}
-    codes = sorted(by_code)
+    sub_codes = sorted(by_code)
+    if head_office:                      # head office last, after the operating subsidiaries
+        by_code[head_office["header"]["company_code"]] = head_office
+    codes = sub_codes + ([head_office["header"]["company_code"]] if head_office else [])
     h0 = by_code[codes[0]]["header"]
 
     # --- P&L by entity (presentation sign)
@@ -316,6 +323,20 @@ def consolidate(packages: list[dict], mapping: pd.DataFrame, review_res: dict,
     for k in ("gross_profit", "operating_result"):
         elim[k]["actual"] = elim["revenue"]["actual"] + elim["cogs"]["actual"]
         elim[k]["budget"] = elim["revenue"]["budget"] + elim["cogs"]["budget"]
+    if head_office:   # below operating profit: dividends and the investment in subsidiaries (balance sheet)
+        hb = head_office["balance_sheet"]
+        for sub, amt_ in sorted(hb["dividends_by_subsidiary"].items()):
+            elim_entries.append({
+                "description": f"Eliminate dividend paid by {ENTITY_SHORT[sub]} to the head office",
+                "dr": "Dividend income - Head office", "cr": f"Retained earnings - {ENTITY_SHORT[sub]}",
+                "actual": amt_, "budget": amt_,
+                "balance_sheet": "Intra-group: no effect on group cash or operating profit"})
+        inv = next(l for l in hb["statement"]["lines"] if l["line"] == "Investment in subsidiaries")
+        elim_entries.append({
+            "description": "Eliminate the head office's investment against the subsidiaries' share capital",
+            "dr": "Share capital - subsidiaries", "cr": "Investment in subsidiaries - Head office",
+            "actual": inv["close"], "budget": inv["close"],
+            "balance_sheet": "Investment at cost equals share capital: no goodwill"})
 
     group = {}
     for k in sp.SIGN:
@@ -442,6 +463,7 @@ def consolidate(packages: list[dict], mapping: pd.DataFrame, review_res: dict,
 
     import fai_bs_engine as bse
     balance_sheet = bse.consolidate([by_code[c] for c in codes], group, {c: ENTITY_SHORT[c] for c in codes})
+    hq_code = head_office["header"]["company_code"] if head_office else None
     return {
         "balance_sheet": balance_sheet,
         "outlook": outlook,
@@ -453,10 +475,17 @@ def consolidate(packages: list[dict], mapping: pd.DataFrame, review_res: dict,
                    "sources": {str(c): {"report_version": by_code[c]["header"]["report_version"],
                                         "approved_by": by_code[c]["header"]["approved_by"],
                                         "approved_at": by_code[c]["header"]["approved_at"],
-                                        "run_id": by_code[c]["header"]["run_id"]} for c in codes},
+                                        "run_id": by_code[c]["header"]["run_id"]} for c in sub_codes},
+                   "head_office": None if not head_office else {
+                       "code": hq_code, "name": head_office["header"]["company_name"],
+                       "checks": head_office["checks"], "forecast_method": head_office["forecast"]["method"],
+                       "reasons": head_office["fm_reasons"]},
                    "assumptions": ["Intercompany goods are assumed sold on to third parties within the period, "
                                    "so no unrealised profit in inventory is eliminated.",
-                                   "Group materiality: variance above AED 75,000 and above 5% (unrounded); unbudgeted lines above AED 75,000. Subsidiary reports use AED 50,000 and 5%."]},
+                                   "Group materiality: variance above AED 75,000 and above 5% (unrounded); unbudgeted lines above AED 75,000. Subsidiary reports use AED 50,000 and 5%."]
+                   + (["Head office (1000): books kept by Group Finance and read directly. Its dividend income from "
+                       "the subsidiaries is below operating profit and eliminated; its investment in the "
+                       "subsidiaries is eliminated against their share capital."] if head_office else [])},
         "pnl": {"entities": {str(c): {k: {kk: round(vv, 2) for kk, vv in v.items()} for k, v in ent[c].items()}
                              for c in codes},
                 "eliminations": {k: {kk: round(vv, 2) for kk, vv in v.items()} for k, v in elim.items()},

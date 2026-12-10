@@ -87,8 +87,9 @@ def _():
     g, e = CONS["pnl"]["group"], CONS["pnl"]["entities"]
     rev = e["1100"]["revenue"]["actual"] + e["1200"]["revenue"]["actual"] - 450000
     assert abs(g["revenue"]["actual"] - rev) < 1
-    op = e["1100"]["operating_result"]["actual"] + e["1200"]["operating_result"]["actual"]
-    assert abs(g["operating_result"]["actual"] - op) < 1
+    op = e["1100"]["operating_result"]["actual"] + e["1200"]["operating_result"]["actual"] + \
+        e["1000"]["operating_result"]["actual"]          # head-office costs are part of group operating profit
+    assert abs(g["operating_result"]["actual"] - op) < 1 and e["1000"]["revenue"]["actual"] == 0
 
 
 @case("Group G&A by group account adds back to entity totals (actual and budget)", "Standard")

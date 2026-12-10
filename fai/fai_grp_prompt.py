@@ -96,6 +96,16 @@ def build_payload(cons: dict) -> dict:
             "operating_result_le_with_both_sensitivities_m": m(cons["outlook"]["group"]["operating_result"]["latest_estimate"]
                                                                 + cons["outlook"]["sensitivities_total_op"]),
         },
+        "head_office": None if not (cons["header"].get("head_office")) else {
+            "name": cons["header"]["head_office"]["name"],
+            "role": "Owns the subsidiaries, receives their dividends and runs group functions. Its costs are part "
+                    "of group operating profit; its dividend income is eliminated.",
+            "dividend_income_m": m(cons["balance_sheet"]["head_office_eliminations"]["dividends"])
+            if cons.get("balance_sheet") else None,
+            "investment_in_subsidiaries_m": m(cons["balance_sheet"]["head_office_eliminations"]["investment"]["close"])
+            if cons.get("balance_sheet") else None,
+            "reasons": cons["header"]["head_office"]["reasons"],
+            "forecast_method": cons["header"]["head_office"]["forecast_method"]},
         "review": {"status": cons["review"]["status"],
                    "resolved": [{"id": r["id"], "entity": r["entity_name"], "title": r["title"]}
                                 for r in cons["review"]["resolution_log"] if r["status"] == "Resolved"]},
