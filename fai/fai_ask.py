@@ -195,8 +195,10 @@ def t_drivers(d: Data, entity, area, **_):
         if area == "ga":
             return {"entity": "Falcon Crest Group", "area": "ga", "group_accounts": [
                 {"account": x["name"], "actual": _A(x["actual"]), "budget": _A(x["budget"]),
-                 "variance": _V(x["variance"]), "variance_pct": _P(x["variance_pct"]), "material": x["material"]}
-                for x in d.cons["ga_by_group_account"][:6]]}
+                 "variance": _V(x["variance"]), "variance_pct": _P(x["variance_pct"]), "material": x["material"],
+                 "actual_by_company": {d.short(_company_ref(c)): _A(v) for c, v in x.get("by_entity", {}).items()}}
+                for x in d.cons["ga_by_group_account"][:6]],
+                "next_step": "For reasons and budget by company, call item_detail with entity 'group' and the account"}
         return {"entity": "Falcon Crest Group", "area": "payroll", "by_subsidiary": [
             {"entity": x["entity_name"], "actual": _A(x["actual"]), "budget": _A(x["budget"]),
              "variance": _V(x["variance"]), "variance_pct": _P(x["variance_pct"]),
@@ -242,24 +244,53 @@ def _full_year(p, kind, item_id):
             "note": "vs_budget positive = under budget (favourable)"}
 
 
+def _company_ref(code: str):
+    return "hq" if str(code) == "1000" else int(code)
+
+
 def _group_item(d: Data, query):
-    """Group view of an item (live run 10 Dec: 'YTD rent expense?' for the group): each company's matches, and for
-    G&A accounts and payroll departments a total added up here, so Claude never adds figures itself. The total is
-    before eliminations; intercompany items are products, which are not totalled."""
+    """Group view of an item: each company's matching lines and, for G&A accounts and payroll departments, a total
+    added up here so Claude never adds figures itself (live run 10 Dec, log 6: 'YTD rent expense?').
+    G&A follows the group chart of accounts once consolidated, so 'professional fees' finds every local account
+    mapped to group Professional Fees, whatever each company calls it (log 8: Mirage 'Audit & Consultancy Fees',
+    head office 'Audit & Legal Fees' were missed by a name search)."""
+    q = str(query).lower().strip()
     companies = [c for c in d.entities if c in d.packs] + (["hq"] if d.hq else [])
-    per, tot = [], {"actual": 0.0, "budget": 0.0, "le": 0.0, "fy": 0.0, "fy_ok": True, "n": 0}
+    group_acc = [g for g in ((d.cons or {}).get("ga_by_group_account") or [])
+                 if q == g["group_account"].lower() or q in g["name"].lower()]
+    picks = []  # (company, kind, item_id)
+    if group_acc:
+        for g in group_acc:
+            for la in g["local_accounts"]:
+                code, gl = la.split(" ", 1)[0].split(":")
+                picks.append((_company_ref(code), "ga", gl))
     for c in companies:
-        try:
-            r = t_item(d, c, query)
-        except ValueError:
-            continue
-        per.append(r)
-        p, q = d.pack(c), str(query).lower().strip()
-        rows = [("ga", g["gl_account"], g) for g in p["ga_by_account"]
-                if q in g["gl_account"] or q in g["description"].lower()]
-        rows += [("payroll", x["cost_center"], x) for x in p["payroll_by_dept"]
-                 if q in x["cost_center"].lower() or q in x["department"].lower()]
-        for kind, item_id, row in rows:
+        p = d.pack(c)
+        if not group_acc:
+            picks += [(c, "ga", g["gl_account"]) for g in p["ga_by_account"]
+                      if q in g["gl_account"] or q in g["description"].lower()]
+        picks += [(c, "payroll", x["cost_center"]) for x in p["payroll_by_dept"]
+                  if q in x["cost_center"].lower() or q in x["department"].lower()]
+    per = []
+    tots = {k: {"actual": 0.0, "budget": 0.0, "le": 0.0, "fy": 0.0, "fy_ok": True, "n": 0} for k in ("ga", "payroll")}
+    for c in companies:
+        mine = [(k, i) for cc, k, i in picks if cc == c]
+        if mine:
+            res = {"entity": d.name(c), "matches": []}
+            for k, i in mine:
+                res["matches"] += [m for m in t_item(d, c, i)["matches"] if m.get("id") == i]
+            per.append(res)
+        else:  # products only (no totals: intercompany sales would double count)
+            try:
+                r = t_item(d, c, query)
+            except ValueError:
+                continue
+            per.append(r)
+        p = d.pack(c)
+        for kind, item_id in mine:
+            row = next(x for x in (p["ga_by_account"] if kind == "ga" else p["payroll_by_dept"])
+                       if (x.get("gl_account") if kind == "ga" else x.get("cost_center")) == item_id)
+            tot = tots[kind]
             tot["actual"] += row["actual"]
             tot["budget"] += row["budget"]
             tot["n"] += 1
@@ -272,15 +303,22 @@ def _group_item(d: Data, query):
     if not per:
         raise ValueError(f"No product, G&A account or department matches {query!r} in any company")
     out = {"entity": "Falcon Crest Group (all companies)", "by_company": per}
-    if tot["n"]:
-        out["group_total_costs"] = {
+    if group_acc:
+        out["group_account"] = [{"group_account": g["name"], "local_accounts_mapped": g["local_accounts"]}
+                                for g in group_acc]
+    for kind, key, what in (("ga", "group_total_costs", "G&A accounts (by the group chart of accounts)"),
+                            ("payroll", "group_total_payroll", "payroll departments")):
+        tot = tots[kind]
+        if not tot["n"]:
+            continue
+        out["group_total_payroll" if kind == "payroll" and tots["ga"]["n"] else key] = {
             "lines_added": tot["n"], "ytd_actual": _A(tot["actual"]), "ytd_budget": _A(tot["budget"]),
             "ytd_variance": _V(tot["budget"] - tot["actual"]),
             "full_year_latest_estimate": _A(tot["le"]) if tot["fy_ok"] else "not available",
             "full_year_budget": _A(tot["fy"]) if tot["fy_ok"] else "not available",
             "full_year_vs_budget": _V(tot["fy"] - tot["le"]) if tot["fy_ok"] else "not available",
-            "note": "Sum of the matching G&A accounts and payroll departments across companies, before "
-                    "eliminations. Variance positive = under budget (favourable)."}
+            "note": f"Sum of the matching {what} across companies, before eliminations. Variance positive = "
+                    "under budget (favourable)."}
     return out
 
 
@@ -551,7 +589,15 @@ def t_goal_seek(d: Data, entity, metric, target, items="all", start_month=None, 
                     "note": "Already at or above target if the change needed is zero or negative."})
         return out
     if metric == "operating_profit":
-        goal = fy if str(target).lower() in ("budget", "full-year budget") else float(target)
+        t = str(target).lower().replace(",", "").strip()
+        rel = re.fullmatch(r"\+?(-?\d+(?:\.\d+)?)\s*%", t)
+        if t in ("budget", "full-year budget"):
+            goal = fy
+        elif rel:  # "+10%": relative to the latest estimate (log 8: "increase the forecasted profit by 10%")
+            goal = le * (1 + float(rel.group(1)) / 100)
+            out["target_basis"] = f"latest estimate {_A(le)} {float(rel.group(1)):+g}%"
+        else:
+            goal = float(t)
         gap = goal - le
         R = sum(rev_of(r) for r in rows)
         K = sum(cogs_of(r) for r in rows)
@@ -628,6 +674,7 @@ def _bs(d: Data, entity):
 
 def t_balance_sheet(d: Data, entity, **_):
     name, b = _bs(d, entity)
+    code_is_group = d.entity(entity) == "group"
     cf, wc = b["cash_flow"], b["working_capital_days"]
     days = {k: {"opening": f"{wc['open'][k]} days", "closing": f"{wc['close'][k]} days",
                 "change": f"{wc['change'][k]:+d} days"} for k in ("dso", "dio", "dpo", "ccc")}
@@ -647,7 +694,10 @@ def t_balance_sheet(d: Data, entity, **_):
                                      "inventory outstanding, dpo = days payables outstanding, ccc = cash conversion "
                                      "cycle", **days},
             "headcount": {"total": b["headcount"]["total"], "emirati": b["headcount"]["emirati"],
-                          "emirati_share": _pc(b["headcount"]["emirati_pct"])},
+                          "emirati_share": _pc(b["headcount"]["emirati_pct"]),
+                          "by_company" if code_is_group else "by_department": [
+                              {"name": x["department"], "emirati": x["emirati"], "expatriate": x["expatriate"],
+                               "total": x["total"]} for x in b["headcount"].get("by_department", [])]},
             "flags": [{"issue": x["source"], "item": x["item"], "impact": x["impact"]}
                       for x in b.get("decision_candidates", [])],
             "note": "Balance sheet figures are actuals only; there is no balance sheet budget or forecast."}
@@ -765,7 +815,7 @@ TOOLS = [
          "entity": ENT,
          "metric": {"type": "string", "enum": ["gross_margin", "operating_profit"]},
          "target": {"type": "string", "description": "Gross margin in %, e.g. '20'; or operating profit in AED, "
-                    "e.g. '9000000', or 'budget'"},
+                    "e.g. '9000000', 'budget', or a % change on the latest estimate, e.g. '+10%'"},
          "items": {"type": "string", "description": "Product name/code, category (e.g. 'rice') or 'all'"},
          "start_month": {"type": "string", "description": "First month the change applies: 'November' (default) or "
                          "'December' 2026."}},

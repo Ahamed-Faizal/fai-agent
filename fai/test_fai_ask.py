@@ -242,6 +242,32 @@ def _():
         assert not A.run_tool(D, "what_if", {**base, "start_month": bad})["ok"]
 
 
+@case("Live run 10 Dec (log 8): group G&A lookups follow the group chart of accounts", "Challenging")
+def _():
+    r = A.run_tool(D, "item_detail", {"entity": "group", "query": "professional fees"})["result"]
+    names = [m["item"] for x in r["by_company"] for m in x["matches"]]
+    assert names == ["Professional & Legal Fees", "Audit & Consultancy Fees", "Audit & Legal Fees",
+                     "Board & Governance Fees"], names
+    assert r["group_total_costs"]["ytd_actual"] == "AED 1.29m" and r["group_total_costs"]["ytd_budget"] == "AED 1.02m"
+    rm = A.run_tool(D, "item_detail", {"entity": "group", "query": "repairs & maintenance"})["result"]
+    assert rm["group_total_costs"]["ytd_actual"] == "AED 750k"          # Mirage 'Plant & Equipment Maintenance' too
+    fin = A.run_tool(D, "item_detail", {"entity": "group", "query": "finance"})["result"]
+    assert "group_total_costs" in fin and "group_total_payroll" in fin  # G&A and payroll never added together
+
+
+@case("Live run 10 Dec (log 8): +10% profit goal, Emiratis by company, dates are not forecast figures", "Challenging")
+def _():
+    g = A.run_tool(D, "goal_seek", {"entity": "group", "metric": "operating_profit", "target": "+10%"})["result"]
+    assert g["target"] == "full-year operating profit AED 10.13m" and g["gap_to_close"] == "+AED 921k"
+    hc = A.run_tool(D, "balance_sheet", {"entity": "group"})["result"]["headcount"]
+    assert [(x["name"], x["emirati"]) for x in hc["by_company"]] == [("Dune & Date Foods", 37), ("Mirage Sips", 40),
+                                                                     ("Head office", 6)]
+    log = Path(__file__).resolve().parent / "testdata" / "ask_answers_log8.json"
+    for a in json.loads(log.read_text()):
+        errs = A.check_answer(a["answer"], [])["errors"]
+        assert not any(e["rule"] == "vague_forecast" for e in errs), (a["q"], errs)
+
+
 if __name__ == "__main__":
     w = max(len(r[1]) for r in results)
     for kind, name, status, detail in results:

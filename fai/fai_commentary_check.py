@@ -184,7 +184,8 @@ def style_errors(texts) -> list:
             bare = any(m.group(1) in FORECAST_STOP or re.match(r"[\d+\-–]", m.group(1))
                        for m in re.finditer(r"\bforecast(?:ed)?\b\s*([^\s,.;:]*)", sent))
             if (bare or re.search(r"\b(outlook|latest estimate)\b[^.;]*\baed\b", sent)) \
-                    and re.search(r"\baed\b|\d", sent) and not FORECAST_MEASURE_RE.search(sent) \
+                    and re.search(r"\baed\b|\d[\d.,]*\s*(%|m\b|k\b|bn\b)", sent) \
+                    and not FORECAST_MEASURE_RE.search(sent) \
                     and not (re.match(r"(the |its )?(full-year )?(latest estimate|outlook)", sent)
                              and FORECAST_MEASURE_RE.search(prev)):
                 errs.append({"rule": "vague_forecast", "where": loc,

@@ -1,0 +1,42 @@
+[
+ {
+  "q": "Which customers owe us the most, and how much is over 90 days?",
+  "answer": "Group trade receivables are AED 28.26m, and AED 2.04m of that is over 90 days. Two customers account for all of the over-90 balance.\n\nLargest balances:\n- Saffron Bay Hypermarkets: AED 6.42m (22.7% of the total), of which AED 1.40m is over 90 days. Terms are 60 days.\n- Swift Stop Convenience: AED 3.98m, of which AED 548k is over 90 days. Terms are 45 days.\n- Palmgrove Retail LLC: AED 2.94m, nothing over 90 days.\n- Horizon Petroleum Retail: AED 2.33m, nothing over 90 days.\n- Oryx Hospitality Group: AED 1.25m, nothing over 90 days.\n\nThe top five customers make up 59.9% of receivables. Saffron Bay is the main collection risk. It also has AED 345k in the 61-90 day bucket, which could move into over 90 days next."
+ },
+ {
+  "q": "How much is the rent expense YTD and Forecast?",
+  "answer": "Group rent expense is AED 3.65m YTD, on budget. The full-year latest estimate is AED 4.38m, also on budget. These totals are before eliminations.\n\nBy company (YTD, Nov-Dec forecast, full year):\n- Dune & Date Foods (Rent Expense): AED 1.80m YTD, AED 360k forecast, AED 2.16m full year.\n- Mirage Sips (Office Rental): AED 1.40m YTD, AED 280k forecast, AED 1.68m full year.\n- Head office (Office Rent): AED 450k YTD, AED 90k forecast, AED 540k full year.\n\nThe Dune & Date and Mirage Sips forecasts follow the current trend. The head office forecast is set at budget. The Finance Manager has not supplied reasons, and none are needed because there is no variance."
+ },
+ {
+  "q": "How much stock is at risk?",
+  "answer": "About AED 226k of stock is at risk of expiring unsold. That is out of AED 2.02m expiring within 90 days, which is 9.6% of inventory, across 10 batches.\n\nThe risk is concentrated in two Mirage Sips batches:\n- Pomegranate Juice 1L (batch MSB-2004-B26111): AED 123k at risk of AED 221k. It expires on 26 Nov 2026, 26 days away, and holds 59 days of sales.\n- Energy Drink Sugar-Free 250ml x24 (batch MSB-4002-B26121): AED 49k at risk of AED 338k. It expires on 9 Dec 2026, 39 days away, and holds 46 days of sales.\n\nOrganic Quinoa has AED 3k at risk. The Stuffed Dates Gift Tray, the largest batch at AED 523k, and the Date Paste are expected to sell before expiry.\n\nAt-risk value is the stock not sold before expiry at the YTD daily sales rate, with the oldest batch sold first. I've listed only the five largest batches."
+ },
+ {
+  "q": "why is revenue higher but gross profit is lower compared to budget in Dune and date foods?",
+  "answer": "Revenue at Dune & Date Foods is AED 1.47m ahead of budget, but gross profit is AED 1.56m behind. Cost of goods sold rose AED 3.03m over budget, more than the extra revenue, so gross margin fell to 30.2% against a budget of 32.4%.\n\n- Rice is the main cause. Basmati Rice Extra Long 5kg gross profit is AED 1.65m behind budget. Of that, higher unit cost is \u2212AED 862k, price is \u2212AED 566k and volume is \u2212AED 218k. The Finance Manager says supplier prices rose after Indian export increases in Q2. Shelf prices were held under key-account agreements to protect volume. A price increase is agreed with key accounts from January 2027.\n- Sella Rice 10kg gross profit is AED 899k behind budget. The Finance Manager cites a lost hotel-group catering contract in Q2 and the same supply cost rise.\n- The revenue gain comes from other products: Medjool Dates (revenue AED 1.90m ahead), Stuffed Dates Gift Tray (AED 1.38m ahead) and the new Organic Quinoa (AED 1.34m). These products add less gross profit than the rice shortfall removes."
+ },
+ {
+  "q": "How many emiratis are working in the group?",
+  "answer": "83 of the group's 357 employees are Emirati, which is 23.2%. This is the headcount at 31 Oct 2026.\n\nI don't have a split by subsidiary in this result. I can pull it if you want it."
+ },
+ {
+  "q": "what is the forecasted repairs & maintenance costs?",
+  "answer": "Forecast full-year repairs and maintenance cost is AED 269k, against a full-year budget of AED 240k. That is AED 29k over budget. Only Dune & Date Foods carries this account.\n\n- YTD to October, actual repairs and maintenance cost is AED 224k against a budget of AED 200k, which is AED 24k over (11.9%).\n- Forecast November\u2013December repairs and maintenance cost is AED 45k, based on the current trend.\n- The variance is below the materiality threshold. The Finance Manager has not supplied a reason for it."
+ },
+ {
+  "q": "what will happen to the forecasted profit if we stop the Karak chai sales from December 2026?",
+  "answer": "Stopping Karak Chai sales from December 2026 would cut full-year operating profit by AED 214k. The latest estimate would fall from AED 9.21m to AED 9.00m. That is AED 7.35m behind the full-year budget of AED 16.35m.\n\n- The scenario covers December only. It removes AED 505k of forecast revenue and AED 291k of cost of goods sold.\n- Karak Chai 250ml x12 is a new, unbudgeted Mirage Sips product. It has a gross margin of 42.4%, and its YTD gross profit is AED 798k.\n- The Finance Manager says it launched in June after a strong trial in petrol-station convenience stores. The Board approved it in May, after the budget was signed off.\n- This scenario is not in the approved forecast. It assumes no other costs are saved, such as marketing or staff."
+ },
+ {
+  "q": "why is professional fees higher than the Group Budget?",
+  "answer": "Group professional fees are AED 1.29m YTD against a budget of AED 1.02m. That is AED 269k over budget (26.5%), and it is material.\n\nThe Finance Manager has given a reason for only one part of this, the Dune & Date Foods account \"Professional & Legal Fees\". That account is AED 339k against a budget of AED 245k, which is AED 94k over. The reasons are:\n- One-off legal fees for the new warehouse lease.\n- A higher audit fee agreed this year.\n\nForecast full-year professional and legal fees cost for Dune & Date Foods is AED 394k, against a full-year budget of AED 300k. That is AED 94k over budget.\n\nThe Finance Manager has not confirmed a reason for the rest of the group overspend. I can't say which entity it sits in, because the tools did not return a split. Head office or Mirage Sips would be the places to check."
+ },
+ {
+  "q": "How to increase the forecasted profit by 10%?",
+  "answer": "I can't give you a reliable answer yet. A 10% increase means a specific profit target, and I'm not allowed to calculate that figure myself. Give me the AED target and I'll run it through the goal-seek tool to get the price or cost change needed.\n\n- Group full-year operating profit is currently estimated at AED 9.21m, against a budget of AED 16.35m. That is AED 7.14m behind budget.\n- Two sensitivities are already identified, worth AED 252k combined. Bringing the Dune & Date Foods rice price increase forward to 1 December adds AED 152k. Carbonates volume recovering to budget at Mirage Sips adds AED 100k.\n- Only the November\u2013December forecast months can still change, so a 10% uplift would need a large move in those two months.\n\nTell me the target, or the lever you'd like to test, such as a price rise on a category or a cost reduction."
+ },
+ {
+  "q": "I want the forecasted profit to be AED 10.00Mn.",
+  "answer": "To reach forecast operating profit of AED 10.00m for the full year, the group needs to close a gap of AED 787k against the latest estimate of AED 9.21m. Any one of three levers applied across all products in November\u2013December would do it:\n\n- Price: raise prices by 2.5%. This is a modest change, as it is under 5%.\n- Unit cost: cut unit costs by 3.7%. This is also modest.\n- Volume: grow volumes by 7.3%. This is a large change.\n\nThe price and cost changes are the more realistic routes. They apply to all products, on forecast revenue of AED 32.00m for the two months.\n\nThis scenario covers 1 November to 31 December 2026 and is not in the approved forecast. Even at AED 10.00m, forecast operating profit would still be well behind the full-year budget of AED 16.35m."
+ }
+]
