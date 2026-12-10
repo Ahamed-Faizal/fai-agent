@@ -326,8 +326,9 @@ digraph {
     st.divider()
     st.markdown("### Try it in 5 minutes")
     st.markdown("""
-1. **Run FAI Sub. Agent** for *Dune & Date Foods* and for *Mirage Sips* (first submission). When the checks pass,
-   FAI builds the MIS and BRM and sends the pack to the Finance Manager by itself (by email if you turn that on).
+1. **Run FAI Sub. Agent for all subsidiaries** – *Dune & Date Foods* and *Mirage Sips* run at the same time (first
+   submission). When a pack passes the checks, FAI builds the MIS and BRM and sends it to its Finance Manager by
+   itself (by email if you turn that on).
 2. **Finance Manager approval** – review each pack, download the MIS and BRM, approve.
    For Mirage Sips, the *demo helper* applies two manual edits a Finance Manager might make.
 3. **Group review** – starts by itself once both packs are approved. FAI Grp. Agent finds discrepancies, blocks
@@ -357,48 +358,118 @@ def _assumption_editor(code, version):
     return j
 
 
+def _assumptions_for(code, version):
+    """The Finance Manager's assumptions with any reasons edited on page 1 (data editor state), without drawing it."""
+    j = P.demo_assumptions(code, version)
+    ed = (st.session_state.get(f"assump-{code}-{version}") or {}).get("edited_rows", {})
+    keys = list(j["assumptions"])
+    for idx, change in ed.items():
+        txt = change.get("Finance Manager reason")
+        if txt is not None and int(idx) < len(keys):
+            j["assumptions"][keys[int(idx)]]["reason"] = txt.strip() if isinstance(txt, str) else ""
+    return j
+
+
+def _versions(code, version, data_version):
+    prev = (S()["packs"].get(code) or {}).get("header", {}).get("report_version", 0)
+    return (max(version, prev + 1) if prev else version), (data_version or version)
+
+
+def _commentary_job(code, prep, client, model, effort, data_version):
+    """Claude call only (no Streamlit calls), so several companies can run at the same time in threads."""
+    try:
+        return P.sub_commentary(prep, client=client, model=model, effort=effort,
+                                demo=None if client else P.demo_commentary(code, data_version)), None
+    except Exception as e:  # noqa: BLE001 - API or network error, reported on the main thread
+        return None, e
+
+
+def _finish_sub(code, prep, out, err, box):
+    """Main thread: record the result, submit, build the reports and email the Finance Manager."""
+    s = S()
+    if err is not None:
+        box.update(label=f"{ent_name(code)}: Claude could not be reached", state="error")
+        st.error(f"{ent_name(code)} – Claude API error: {err}. Try again, or switch to Demo mode in the sidebar.")
+        return False
+    record_calls(f"{ent_name(code)} commentary", out)
+    prep["commentary_result"] = out
+    s["drafts"][code] = prep
+    if out["status"] != "PASS":
+        box.update(label=f"{ent_name(code)}: commentary failed the guardrail check – needs a person", state="error")
+        log("commentary_needs_person", "FAI Sub. Agent", f"{ent_name(code)}: {len(out['check']['errors'])} issues")
+        return False
+    _submit_pack(code, prep, out)
+    st.write("Building the MIS report and BRM deck"
+             + (f" and emailing the Finance Manager ({st.session_state.mail_to})…" if email_on() else "…"))
+    _hand_to_fm(code)
+    box.update(label=f"{ent_name(code)} pack sent for Finance Manager approval", state="complete")
+    return True
+
+
+def _prepare(code, extract, assumptions, version):
+    s = S()
+    st.write("Validating the extract (P&L and balance sheet checks)…")
+    prep = P.prepare_sub(extract, assumptions, version)
+    if prep["blocked"]:
+        s["drafts"][code] = prep
+        log("run_blocked", "FAI Sub. Agent", f"{ent_name(code)}: validation failed")
+        return prep
+    for w in prep["warnings"]:
+        st.write(f"⚠️ {w}")
+    st.write(f"Calculated variances, bridges, top drivers and Nov–Dec forecast in "
+             f"{prep['res'].get('runtime_seconds', 0)} s.")
+    return prep
+
+
 def run_sub(code, extract, assumptions, version, data_version=None):
     """version = report version stamped on the pack (rises with every resubmission);
     data_version = which demo extract / demo commentary is used."""
-    s = S()
-    data_version = data_version or version
-    prev = (s["packs"].get(code) or {}).get("header", {}).get("report_version", 0)
-    version = max(version, prev + 1) if prev else version
+    version, data_version = _versions(code, version, data_version)
     with st.status(f"FAI Sub. Agent running for {ent_name(code)}…", expanded=True) as box:
-        st.write("Validating the extract (P&L and balance sheet checks)…")
-        prep = P.prepare_sub(extract, assumptions, version)
+        prep = _prepare(code, extract, assumptions, version)
         if prep["blocked"]:
             box.update(label="Stopped: the extract failed validation", state="error")
-            s["drafts"][code] = prep
-            log("run_blocked", "FAI Sub. Agent", f"{ent_name(code)}: validation failed")
             return
-        for w in prep["warnings"]:
-            st.write(f"⚠️ {w}")
-        st.write(f"Calculated variances, bridges, top drivers and Nov–Dec forecast in "
-                 f"{prep['res'].get('runtime_seconds', 0)} s.")
         client = live_client()
         st.write("Claude is writing the commentary (about 30–90 seconds)…" if client else "Loading demo commentary…")
-        try:
-            out = P.sub_commentary(prep, client=client, model=secret("FAI_MODEL", llm.DEFAULT_MODEL),
-                                   effort=secret("FAI_EFFORT", llm.DEFAULT_EFFORT),
-                                   demo=None if client else P.demo_commentary(code, data_version))
-        except Exception as e:  # API or network error
-            box.update(label="Claude could not be reached", state="error")
-            st.error(f"Claude API error: {e}. Try again, or switch to Demo mode in the sidebar.")
-            return
-        record_calls(f"{ent_name(code)} commentary", out)
-        prep["commentary_result"] = out
-        s["drafts"][code] = prep
-        if out["status"] != "PASS":
-            box.update(label="Commentary failed the guardrail check – needs a person", state="error")
-            log("commentary_needs_person", "FAI Sub. Agent", f"{ent_name(code)}: {len(out['check']['errors'])} issues")
-            return
-        _submit_pack(code, prep, out)
-        st.write("Building the MIS report and BRM deck"
-                 + (f" and emailing the Finance Manager ({st.session_state.mail_to})…" if email_on() else "…"))
-        _hand_to_fm(code)
-        box.update(label=f"{ent_name(code)} pack sent for Finance Manager approval", state="complete")
-    return True
+        out, err = _commentary_job(code, prep, client, secret("FAI_MODEL", llm.DEFAULT_MODEL),
+                                   secret("FAI_EFFORT", llm.DEFAULT_EFFORT), data_version)
+        return _finish_sub(code, prep, out, err, box)
+
+
+def run_all_subs():
+    """Runs every subsidiary at once: validation and calculations in code, then the Claude commentary calls in
+    parallel (one thread per company; threads make no Streamlit calls), then submission one by one. A company
+    that fails validation or the guardrail check stops on its own; the others carry on."""
+    from concurrent.futures import ThreadPoolExecutor
+    s = S()
+    client = live_client()
+    model, effort = secret("FAI_MODEL", llm.DEFAULT_MODEL), secret("FAI_EFFORT", llm.DEFAULT_EFFORT)
+    jobs, done = {}, 0
+    with st.status("FAI Sub. Agent running for all subsidiaries…", expanded=True) as box:
+        for code, e in P.ENTITIES.items():
+            v = min(e["versions"])  # first submission; resubmissions run one company at a time
+            version, data_version = _versions(code, v, v)
+            st.markdown(f"**{ent_name(code)}** – extract v{v}")
+            prep = _prepare(code, P.DATA / e["versions"][v]["extract"], _assumptions_for(code, v), version)
+            if prep["blocked"]:
+                st.error(f"{ent_name(code)} stopped: the extract failed validation. The other companies carry on.")
+                continue
+            jobs[code] = (prep, data_version)
+        if jobs:
+            st.write(f"Claude is writing the commentary for {', '.join(ent_name(c) for c in jobs)} at the same time "
+                     "(about 30–90 seconds)…" if client else "Loading demo commentary…")
+            with ThreadPoolExecutor(max_workers=len(jobs)) as ex:
+                fut = {c: ex.submit(_commentary_job, c, prep, client, model, effort, dv)
+                       for c, (prep, dv) in jobs.items()}
+                results = {c: f.result() for c, f in fut.items()}
+        box.update(label="FAI Sub. Agent: results by company", state="complete")
+    for code, (prep, _) in jobs.items():
+        with st.status(f"{ent_name(code)}: checking and submitting…", expanded=False) as b:
+            out, err = results[code]
+            done += bool(_finish_sub(code, prep, out, err, b))
+    log("run_all", "FAI Sub. Agent", f"{done} of {len(P.ENTITIES)} subsidiaries sent for approval")
+    return done == len(P.ENTITIES)
 
 
 def _hand_to_fm(code):
@@ -439,6 +510,16 @@ def _submit_pack(code, prep, out):
 def page_sub():
     st.title("1 · Run FAI Sub. Agent")
     st.caption("Who acts: the subsidiary finance team, after the books close.")
+    names = " and ".join(P.ENTITIES[c]["short"] for c in P.ENTITIES)
+    st.markdown(f"Run every subsidiary at once ({names}). Claude writes their commentaries at the same time; "
+                "each pack goes to its own Finance Manager as soon as it passes the checks.")
+    if st.button("Run FAI Sub. Agent for all subsidiaries", type="primary", key="run-all"):
+        if run_all_subs():
+            st.rerun()
+    st.divider()
+    st.markdown("**One subsidiary** – for a resubmission (e.g. the corrected Mirage Sips v2), your own extract, or "
+                "to edit the Finance Manager's reasons before running. The all-subsidiaries run uses each company's "
+                "first-submission extract (v1).")
     code = st.selectbox("Subsidiary", list(P.ENTITIES), format_func=lambda c: P.ENTITIES[c]["name"], key="sub-entity")
     versions = P.ENTITIES[code]["versions"]
     opts = [f"v{v} · {x['label']}" for v, x in versions.items()] + ["Upload your own extract (same template)"]
@@ -457,7 +538,7 @@ def page_sub():
         extract = P.DATA / versions[version]["extract"]
     with st.expander("Finance Manager inputs: forecast assumptions and reasons", expanded=False):
         assumptions = _assumption_editor(code, base_version)
-    if st.button(f"Run FAI Sub. Agent for {ent_name(code)}", type="primary", disabled=extract is None):
+    if st.button(f"Run FAI Sub. Agent for {ent_name(code)}", disabled=extract is None):
         if run_sub(code, extract, assumptions, version, data_version=base_version):
             st.rerun()
 
