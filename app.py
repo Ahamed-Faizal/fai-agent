@@ -8,6 +8,7 @@ Each browser session is its own sandbox; nothing is shared between visitors.
 from __future__ import annotations
 
 import json
+import secrets as pysecrets
 import sys
 from pathlib import Path
 
@@ -20,6 +21,7 @@ sys.path.insert(0, str(ROOT / "fai"))
 import fai_ask as ask  # noqa: E402
 import fai_decisions as dec  # noqa: E402
 import fai_llm as llm  # noqa: E402
+import fai_mail as mail  # noqa: E402
 import fai_pipeline as P  # noqa: E402
 import fai_sub_prompt as sp  # noqa: E402
 import fai_workflow as wf  # noqa: E402
@@ -58,6 +60,89 @@ def log(event, by, detail):
 def go(page):
     """Navigate on the next run (a widget's own key cannot be changed after it is drawn)."""
     st.session_state["_goto"] = page
+
+
+# ------------------------------------------------------------------ email approvals (Resend)
+@st.cache_resource(show_spinner=False)
+def approval_store() -> mail.ApprovalStore:
+    """Shared by every session of the running app, so the approver's click reaches the waiting session."""
+    return mail.ApprovalStore()
+
+
+def mail_cfg():
+    return mail.MailConfig.from_secrets(secret)
+
+
+def session_id() -> str:
+    if "sid" not in st.session_state:
+        st.session_state.sid = pysecrets.token_hex(8)
+    return st.session_state.sid
+
+
+def email_on() -> bool:
+    return bool(mail_cfg() and st.session_state.get("mail_on") and mail.valid_email(st.session_state.get("mail_to")))
+
+
+def mail_slots() -> dict:
+    return S().setdefault("mail", {})
+
+
+def send_mail(subject, html_body, text_body, attachments=None, key=None) -> dict:
+    """Send to the address entered for this session, within the limits. Logs the result."""
+    store, sid, to = approval_store(), session_id(), st.session_state.get("mail_to", "").strip()
+    ok, why = store.can_send(sid)
+    if not ok:
+        return {"ok": False, "id": None, "error": why}
+    r = mail.send(mail_cfg(), to, subject, html_body, text_body, attachments, idempotency_key=key)
+    if r["ok"]:
+        store.count_send(sid)
+    log("email_sent" if r["ok"] else "email_failed", "FAI", f"{subject} → {to}" + ("" if r["ok"] else f": {r['error']}"))
+    return r
+
+
+def request_approval(slot, kind, ref, role, title, intro, rows, attachments=None, extra_html="", extra_text=""):
+    store = approval_store()
+    token = store.create(session_id(), kind, ref, st.session_state.mail_to.strip(),
+                         {"title": title, "role": role, "rows": rows, "intro": intro, "extra_text": extra_text})
+    subj, h, t = mail.approval_email(mail_cfg(), token, role, title, intro, rows, extra_html, extra_text)
+    r = send_mail(subj, h, t, attachments, key=token)
+    if r["ok"]:
+        store.set_email_id(token, r["id"])
+        mail_slots()[slot] = token
+        log("approval_requested", "FAI", f"{title}: email to {role}")
+    else:
+        store.cancel(token)
+        st.error(f"The email could not be sent ({r['error']}). Use the in-app buttons instead.")
+    return r["ok"]
+
+
+def waiting_box(slot, apply):
+    """Shows the pending email approval and polls every 4 seconds; apply(item) runs once on the decision."""
+    token = mail_slots().get(slot)
+    if not token:
+        return
+
+    @st.fragment(run_every=4)
+    def _poll():
+        it = approval_store().get(token)
+        if it is None or it["status"] in ("Expired", "Cancelled"):
+            st.warning("The email approval is no longer available (the app may have restarted). "
+                       "Send it again or use the in-app buttons.")
+            mail_slots().pop(slot, None)
+            return
+        if it["status"] == "Pending":
+            st.info(f"📧 Waiting for approval by email: sent to **{it['to']}** at {it['created'][11:16]} UTC. "
+                    "Open the email and click Approve or Send back – this page updates by itself. "
+                    "Not there? Check the spam folder.")
+            return
+        mail_slots().pop(slot, None)
+        apply(it)
+        st.rerun(scope="app")
+    _poll()
+    if st.button("Cancel the email request", key=f"cancel-{slot}"):
+        approval_store().cancel(token)
+        mail_slots().pop(slot, None)
+        st.rerun()
 
 
 @st.cache_resource(show_spinner=False)
@@ -139,6 +224,23 @@ def sidebar():
         else:
             st.session_state.mode = "Demo"
             st.caption("Demo mode (no API key configured): pre-written commentary, same guardrail checks.")
+        if mail_cfg():
+            st.divider()
+            st.markdown("**Approvals by email**")
+            st.text_input("Your email address", key="mail_to", placeholder="you@example.com",
+                          help="In this demo you play every approver. FAI emails the approval requests here.")
+            st.checkbox("Send me the approval emails", key="mail_on",
+                        help="Each approval (Finance Manager, Group Finance Manager) arrives as a real email with "
+                             "Approve and Send back buttons. The in-app buttons stay available.")
+            addr = st.session_state.get("mail_to", "")
+            if addr and not mail.valid_email(addr):
+                st.caption("⚠️ That address doesn't look valid.")
+            elif email_on():
+                st.caption(f"Emails this session: {approval_store().sent_by(session_id())}/{mail.MAX_PER_SESSION}. "
+                           "Synthetic data only.")
+                if st.button("Send a test email", key="mail-test"):
+                    r = send_mail(*mail.test_email(), key=f"test-{session_id()}-{len(S()['events'])}")
+                    (st.success if r["ok"] else st.error)("Test email sent." if r["ok"] else r["error"])
         st.divider()
         st.markdown("**Status**")
         for code in P.ENTITIES:
@@ -182,7 +284,8 @@ digraph {
 - **Python engine** does every number: variances, price/volume/mix bridges, materiality, top 5 drivers, forecast.
 - **Claude** writes the commentary from those numbers only.
 - **A checker** rejects any number, direction word or reason that is not in the data – one rewrite, then a person decides.
-- **People approve** every pack and every query email.
+- **People approve** every pack and every query email – in the app or, with *Approvals by email* on, from a
+  real email with Approve / Send back buttons (enter your address in the sidebar).
 
 **Materiality:** subsidiary 5% AND AED 50k · group 5% AND AED 75k.
 """)
@@ -439,19 +542,32 @@ def page_fm():
                                       P.ENTITIES[code]["fm"], "softened wording")
                     s["files"].pop(code, None)
                     st.rerun()
-        c1, c2 = st.columns(2)
-        with c1:
-            if st.button("Approve pack", type="primary", key=f"approve-{code}"):
-                s["packs"][code] = wf.approve(pkg, P.ENTITIES[code]["fm"])
-                log("approved", P.ENTITIES[code]["fm"], f"{ent_name(code)} v{h['report_version']}")
-                st.rerun()
-        with c2:
-            why = st.text_area("Reason for rejection", key=f"why-{code}",
-                               placeholder="e.g. Recheck the payroll accrual for September")
-            if st.button("Reject", key=f"reject-{code}", disabled=not why):
-                s["packs"][code] = wf.reject(pkg, P.ENTITIES[code]["fm"], why)
-                log("rejected", P.ENTITIES[code]["fm"], f"{ent_name(code)}: {why}")
-                st.rerun()
+        slot = f"pack-{code}-v{h['report_version']}"
+        inapp = st.container()
+        if email_on():
+            if slot not in mail_slots():
+                if st.button(f"📧 Email the approval request to {st.session_state.mail_to}", type="primary",
+                             key=f"mailreq-{code}"):
+                    _email_pack_request(code, slot)
+                    st.rerun()
+            waiting_box(slot, lambda it, code=code: _apply_pack_decision(code, it))
+            inapp = st.expander("Approve or reject here instead (in-app)")
+        with inapp:
+            c1, c2 = st.columns(2)
+            with c1:
+                if st.button("Approve pack", type="secondary" if email_on() else "primary", key=f"approve-{code}"):
+                    approval_store().cancel(mail_slots().pop(slot, ""))
+                    s["packs"][code] = wf.approve(pkg, P.ENTITIES[code]["fm"])
+                    log("approved", P.ENTITIES[code]["fm"], f"{ent_name(code)} v{h['report_version']}")
+                    st.rerun()
+            with c2:
+                why = st.text_area("Reason for rejection", key=f"why-{code}",
+                                   placeholder="e.g. Recheck the payroll accrual for September")
+                if st.button("Reject", key=f"reject-{code}", disabled=not why):
+                    approval_store().cancel(mail_slots().pop(slot, ""))
+                    s["packs"][code] = wf.reject(pkg, P.ENTITIES[code]["fm"], why)
+                    log("rejected", P.ENTITIES[code]["fm"], f"{ent_name(code)}: {why}")
+                    st.rerun()
     elif h["status"] == "Approved":
         st.success(f"Approved by {h['approved_by']} at {h['approved_at']} UTC. Sent to FAI Grp. Agent.")
         st.button("Next: group review →", on_click=go, args=(PAGES[3],))
@@ -461,6 +577,79 @@ def page_fm():
                    "After 3 rejections the pack is escalated to the Group Finance Manager.")
     with st.expander("Audit log for this pack"):
         st.dataframe(pd.DataFrame(pkg["audit_log"]), hide_index=True)
+
+
+def _email_pack_request(code, slot):
+    """Finance Manager approval by email: summary, the MIS PDF attached, Approve / Send back buttons."""
+    s = S()
+    pkg = s["packs"][code]
+    h, p = pkg["header"], pkg["pnl_summary"]
+    if code not in s["files"]:
+        with st.spinner("Building the MIS report to attach…"):
+            s["files"][code] = {k: str(v) for k, v in
+                                P.render_sub(pkg, Path(s["workdir"]) / f"{code}_v{h['report_version']}").items()}
+    rows = [("Company", f"{h['company_name']} · report v{h['report_version']}"), ("Period", P.PERIOD)]
+    for key, lab in (("revenue", "Revenue YTD"), ("gross_profit", "Gross profit YTD"),
+                     ("operating_result", "Operating profit YTD")):
+        v = p[key]
+        rows.append((lab, f"{money(v['actual'])} vs budget {money(v['budget'])} ({money(v['actual'] - v['budget'], True)})"))
+    if pkg.get("forecast"):
+        o = pkg["forecast"]["pnl"]["operating_result"]
+        rows.append(("Full-year operating profit", f"{money(o['latest_estimate'])} vs budget {money(o['fy_budget'])}"))
+    chk = pkg.get("commentary_check") or {}
+    rows.append(("Commentary check", f"{chk.get('status', '–')} · {chk.get('numbers_checked', 0)} numbers traced"))
+    rows.append(("Headline", pkg["commentary"]["executive_summary"]["headline"]))
+    att = []
+    pdf = s["files"][code].get("mis_pdf")
+    if pdf and Path(pdf).exists():
+        att.append((Path(pdf).name, Path(pdf).read_bytes()))
+    request_approval(slot, "pack", f"{code}-v{h['report_version']}", P.ENTITIES[code]["fm"],
+                     f"{h['company_name']} – month-end pack v{h['report_version']}",
+                     "FAI Sub. Agent has prepared the month-end pack. Numbers are calculated by code and the "
+                     "commentary has passed the guardrail check. Please review the attached MIS report"
+                     + (" (attached)." if att else "."), rows, att)
+
+
+def _apply_pack_decision(code, it):
+    s = S()
+    pkg = s["packs"].get(code)
+    if not pkg or pkg["header"]["status"] != "Pending approval":
+        return
+    who = f"{P.ENTITIES[code]['fm']} (by email)"
+    if it["decision"] == "approve":
+        s["packs"][code] = wf.approve(pkg, who)
+        log("approved", who, f"{ent_name(code)} v{pkg['header']['report_version']} – approved from the email")
+    else:
+        s["packs"][code] = wf.reject(pkg, who, it["comment"])
+        log("rejected", who, f"{ent_name(code)}: {it['comment']}")
+
+
+def _email_query_request(i, slot):
+    e = S()["emails"][i]
+    rows = [("To", e["to"]), ("Subject", e["subject"])]
+    request_approval(slot, "query", f"query-{i}", P.GROUP["fm"], f"Query email to {e['to']}",
+                     "FAI Grp. Agent found discrepancies and drafted this query. Approve to send it to the "
+                     "subsidiary, or send it back with a comment.", rows, extra_text=e["body"],
+                     extra_html=("<div style='white-space:pre-wrap;background:#F3F5F9;border-radius:8px;"
+                                 "padding:12px 14px;font-size:13px'>" + mail.html.escape(e["body"]) + "</div>"))
+
+
+def _apply_query_decision(i, it):
+    s = S()
+    e = s["emails"][i]
+    if not e["status"].startswith("Draft"):
+        return
+    who = f"{P.GROUP['fm']} (by email)"
+    if it["decision"] != "approve":
+        e["review_comment"] = it["comment"]
+        log("query_email_sent_back", who, f"{e['subject']}: {it['comment']}")
+        return
+    # deliver the approved query as a real email (in this demo the same person plays the subsidiary FM)
+    subj, h, t = mail.notice_email(e["subject"], f"Query from the Group Finance Manager to {e['to']}. In this demo "
+                                   "you play every role, so it is delivered to you.", e["body"])
+    r = send_mail(subj, h, t, key=f"deliver-{it['token']}")
+    s["emails"][i] = P.approve_email(e, who, {"to": st.session_state.mail_to, "email_id": r["id"]} if r["ok"] else None)
+    log("query_email_sent", who, e["subject"] + (" – delivered by email" if r["ok"] else " – email failed, simulated"))
 
 
 def page_group():
@@ -506,11 +695,27 @@ def page_group():
         with st.container(border=True):
             st.markdown(f"**Query email draft** – to {e['to']}  \n**Subject:** {e['subject']}")
             body = st.text_area("Body (you can edit before approving)", e["body"], height=260, key=f"mail-{i}")
-            if st.button("Approve and send (simulated)", type="primary", key=f"send-{i}"):
-                e["body"] = body
-                s["emails"][i] = P.approve_email(e)
-                log("query_email_sent", P.GROUP["fm"], e["subject"])
-                st.rerun()
+            if e.get("review_comment"):
+                st.warning(f"Sent back by the Group Finance Manager: {e['review_comment']}")
+            slot = f"query-{i}"
+            inapp = st.container()
+            if email_on():
+                if slot not in mail_slots():
+                    if st.button(f"📧 Email it to the Group Finance Manager for approval ({st.session_state.mail_to})",
+                                 type="primary", key=f"mailq-{i}"):
+                        e["body"] = body
+                        _email_query_request(i, slot)
+                        st.rerun()
+                waiting_box(slot, lambda it, i=i: _apply_query_decision(i, it))
+                inapp = st.expander("Approve here instead (in-app, simulated send)")
+            with inapp:
+                if st.button("Approve and send (simulated)", type="secondary" if email_on() else "primary",
+                             key=f"send-{i}"):
+                    approval_store().cancel(mail_slots().pop(slot, ""))
+                    e["body"] = body
+                    s["emails"][i] = P.approve_email(e)
+                    log("query_email_sent", P.GROUP["fm"], e["subject"])
+                    st.rerun()
     sent = [e for e in s["emails"] if not e["status"].startswith("Draft")]
     if sent:
         with st.expander(f"Sent query emails ({len(sent)})"):
@@ -737,7 +942,47 @@ def page_log():
                        file_name="fai_execution_log.json", mime="application/json")
 
 
+def page_approval(token: str):
+    """Opened from the Approve / Send back buttons in an approval email (a separate browser session)."""
+    st.markdown("## 📊 FAI · Finance AI – approval")
+    it = approval_store().get(token)
+    if not it:
+        st.error("This approval link is not valid. The demo may have restarted since the email was sent: "
+                 "go back to the FAI tab and send the request again, or approve there.")
+        return
+    sm = it["summary"]
+    st.markdown(f"### {sm['title']}")
+    st.caption(f"Approval requested from: {sm['role']} · sent {it['created'][:16].replace('T', ' ')} UTC · "
+               "synthetic demo data")
+    st.write(sm["intro"])
+    st.table(pd.DataFrame(sm["rows"], columns=["", "Value"]).set_index(""))
+    if sm.get("extra_text"):
+        st.text_area("Email for review", sm["extra_text"], height=220, disabled=True)
+    if it["status"] != "Pending":
+        st.info(f"Decision recorded: **{it['status']}** at {(it['decided_at'] or '')[:16].replace('T', ' ')} UTC."
+                + (f" Comment: {it['comment']}" if it.get("comment") else ""))
+        return
+    want = st.query_params.get("action", "approve")
+    c1, c2 = st.columns(2)
+    with c1:
+        st.markdown("**Approve**")
+        if st.button("Confirm approval", type="primary" if want == "approve" else "secondary"):
+            ok, msg = approval_store().decide(token, "approve")
+            (st.success if ok else st.error)("Approved. FAI has moved on – you can close this tab." if ok else msg)
+    with c2:
+        st.markdown("**Send back**")
+        why = st.text_area("What needs to change?", key="sendback-why",
+                           placeholder="e.g. Recheck the payroll accrual for September")
+        if st.button("Send back", type="primary" if want == "send_back" else "secondary", disabled=not why):
+            ok, msg = approval_store().decide(token, "send_back", why)
+            (st.success if ok else st.error)("Sent back with your comment. You can close this tab." if ok else msg)
+
+
 # ------------------------------------------------------------------ main
+if st.query_params.get("approval"):
+    page_approval(st.query_params["approval"])
+    st.caption("FAI prototype · synthetic data only · code calculates, Claude interprets, people approve.")
+    st.stop()
 S()
 if "_goto" in st.session_state:
     st.session_state.page = st.session_state.pop("_goto")

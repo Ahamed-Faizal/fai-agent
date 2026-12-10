@@ -244,12 +244,18 @@ def draft_emails(review_res: dict, period_label: str) -> list[dict]:
     return out
 
 
-def approve_email(email: dict, approver: str) -> dict:
-    """Group FM approves the draft; in the demo the send is simulated as an in-app notification."""
+def approve_email(email: dict, approver: str, delivered: dict | None = None) -> dict:
+    """Group FM approves the draft. delivered = {"to", "email_id"} when FAI sent it as a real email
+    (Resend); otherwise the send is simulated as an in-app notification."""
     e = dict(email)
-    e["status"] = "Approved and sent (simulated)"
     e["approved_by"] = approver
     e["sent_at"] = now()
+    if delivered:
+        e["status"] = "Approved and sent (email)"
+        e["channel"] = "Email via Resend"
+        e["email_id"] = delivered.get("email_id")
+    else:
+        e["status"] = "Approved and sent (simulated)"
     return e
 
 

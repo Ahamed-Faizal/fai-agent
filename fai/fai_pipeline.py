@@ -165,8 +165,8 @@ def query_emails(review: dict) -> list[dict]:
     return grp.draft_emails(review, PERIOD)
 
 
-def approve_email(email: dict) -> dict:
-    return grp.approve_email(email, GROUP["fm"])
+def approve_email(email: dict, approver: str | None = None, delivered: dict | None = None) -> dict:
+    return grp.approve_email(email, approver or GROUP["fm"], delivered)
 
 
 def consolidate(packages: list[dict], review: dict, override_by: str | None = None) -> dict:
