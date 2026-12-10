@@ -320,8 +320,13 @@ def _assumption_editor(code, version):
     return j
 
 
-def run_sub(code, extract, assumptions, version):
+def run_sub(code, extract, assumptions, version, data_version=None):
+    """version = report version stamped on the pack (rises with every resubmission);
+    data_version = which demo extract / demo commentary is used."""
     s = S()
+    data_version = data_version or version
+    prev = (s["packs"].get(code) or {}).get("header", {}).get("report_version", 0)
+    version = max(version, prev + 1) if prev else version
     with st.status(f"FAI Sub. Agent running for {ent_name(code)}…", expanded=True) as box:
         st.write("Validating the extract (P&L and balance sheet checks)…")
         prep = P.prepare_sub(extract, assumptions, version)
@@ -339,7 +344,7 @@ def run_sub(code, extract, assumptions, version):
         try:
             out = P.sub_commentary(prep, client=client, model=secret("FAI_MODEL", llm.DEFAULT_MODEL),
                                    effort=secret("FAI_EFFORT", llm.DEFAULT_EFFORT),
-                                   demo=None if client else P.demo_commentary(code, version))
+                                   demo=None if client else P.demo_commentary(code, data_version))
         except Exception as e:  # API or network error
             box.update(label="Claude could not be reached", state="error")
             st.error(f"Claude API error: {e}. Try again, or switch to Demo mode in the sidebar.")
@@ -390,7 +395,7 @@ def page_sub():
     with st.expander("Finance Manager inputs: forecast assumptions and reasons", expanded=False):
         assumptions = _assumption_editor(code, base_version)
     if st.button(f"Run FAI Sub. Agent for {ent_name(code)}", type="primary", disabled=extract is None):
-        if run_sub(code, extract, assumptions, version):
+        if run_sub(code, extract, assumptions, version, data_version=base_version):
             st.rerun()
 
     prep = S()["drafts"].get(code)
