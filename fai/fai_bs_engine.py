@@ -281,13 +281,13 @@ def near_expiry(d: dict, period_to: int, close: date, days_ytd: int) -> dict:
                              "location": x.LOCATION, "value": r2(x.VALUE_AED), "expiry_date": str(x.EXPIRY_DATE)[:10],
                              "days_left": int(x.days_left),
                              "days_of_sales": round(x.VALUE_AED / sold_by_day) if sold_by_day else None,
-                             "at_risk": r2(risk)})
+                             "sold_per_day": r2(sold_by_day), "at_risk": r2(risk)})
     rows.sort(key=lambda x: -x["value"])
     return {"window_days": NEAR_EXPIRY_DAYS, "total": r2(sum(x["value"] for x in rows)),
             "at_risk_total": r2(sum(x["at_risk"] for x in rows)), "batches": len(rows),
             "share_of_inventory_pct": round(sum(x["value"] for x in rows) / float(b.VALUE_AED.sum()) * 100, 1),
             "method": "At risk = value not sold before expiry at the YTD daily sales rate, oldest batch sold first",
-            "top": rows[:TOP_N]}
+            "top": rows[:TOP_N], "all": sorted(rows, key=lambda x: (x["sku"], x["days_left"]))}
 
 
 def headcount(d: dict) -> dict:

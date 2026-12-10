@@ -268,6 +268,20 @@ def _():
         assert not any(e["rule"] == "vague_forecast" for e in errs), (a["q"], errs)
 
 
+@case("Live run 10 Dec (log 9): category margin and a sell-faster stock scenario, both worked out in code",
+      "Challenging")
+def _():
+    c = A.run_tool(D, "item_detail", {"entity": "Mirage Sips", "query": "Carbonates"})["result"]["category_total"]
+    assert (c["products"], c["gross_margin"], c["gross_margin_budget"]) == (3, "35.7%", "38.4%")
+    e = A.run_tool(D, "stock_near_expiry", {"entity": "group", "product": "pomegranate",
+                                            "days_of_stock_sold": 42})["result"]
+    assert e["at_risk_now_total"] == "AED 123k" and e["at_risk_in_scenario_total"] == "AED 63k"
+    assert e["implied_sales_rate_change"] == "+61.5%"
+    same = A.run_tool(D, "stock_near_expiry", {"entity": "group", "sales_change_pct": 0})["result"]
+    assert same["at_risk_in_scenario_total"] == same["at_risk_now_total"] == "AED 226k"
+    assert not A.run_tool(D, "stock_near_expiry", {"entity": "group", "days_of_stock_sold": 42})["ok"]
+
+
 if __name__ == "__main__":
     w = max(len(r[1]) for r in results)
     for kind, name, status, detail in results:

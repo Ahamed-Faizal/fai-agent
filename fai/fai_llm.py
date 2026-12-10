@@ -47,10 +47,13 @@ def parse_json(text: str) -> dict:
     try:
         return json.loads(t)
     except json.JSONDecodeError:
-        a, b = t.find("{"), t.rfind("}")
-        if a >= 0 and b > a:
-            return json.loads(t[a:b + 1])
-        raise
+        a = t.find("{")
+        if a < 0:
+            raise
+        # first complete object; anything after it is ignored (live runs 10 Dec: "Extra data" after a valid
+        # object cost a retry twice). The guardrail checker still checks every field of what was read.
+        obj, _end = json.JSONDecoder().raw_decode(t[a:])
+        return obj
 
 
 def _call(client, model, system, messages, effort=DEFAULT_EFFORT):

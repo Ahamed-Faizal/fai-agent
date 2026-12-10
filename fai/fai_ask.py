@@ -36,6 +36,7 @@ How you work:
   would it take" questions (a target margin, budget, a profit figure) call goal_seek. Say which months the scenario
   covers (as the tool's "months" field gives them) and that it is not in the approved forecast. Give both options (price and
   cost) when the tool returns both, and say plainly when a change is unrealistic.
+- "Margin on a category" (e.g. carbonates): item_detail returns category_total; quote it.
 - Reasons ("why") come only from the Finance Manager's reasons in the tool results. If there is none, say the
   reason has not been confirmed by the Finance Manager.
 - Copy amounts exactly as the tools give them (AED 1.47m, AED 158k): never change m to k, and drop a minus sign
@@ -356,7 +357,19 @@ def t_item(d: Data, entity, query, **_):
                          "full_year": _full_year(p, "payroll", x["cost_center"])})
     if not hits:
         raise ValueError(f"No product, G&A account or department matches {query!r} in {d.short(code)}")
-    return {"entity": d.name(code), "matches": hits[:6]}
+    out = {"entity": d.name(code), "matches": hits[:6]}
+    cat = [x for x in p["revenue_by_sku"] if q == x["category"].lower()]
+    if cat:  # log 9: "what is the margin on carbonates?" - the category total, added up in code
+        ra, rb = sum(x["revenue"]["actual"] for x in cat), sum(x["revenue"]["budget"] for x in cat)
+        ga, gb = sum(x["gross_profit"]["actual"] for x in cat), sum(x["gross_profit"]["budget"] for x in cat)
+        out["category_total"] = {
+            "category": cat[0]["category"], "products": len(cat), "revenue": _A(ra), "revenue_budget": _A(rb),
+            "revenue_variance": _V(ra - rb), "gross_profit": _A(ga), "gross_profit_budget": _A(gb),
+            "gross_profit_variance": _V(ga - gb),
+            "gross_margin": f"{ga / ra * 100:.1f}%" if ra else None,
+            "gross_margin_budget": f"{gb / rb * 100:.1f}%" if rb else None,
+            "gross_margin_change_pts": f"{(ga / ra - gb / rb) * 100:+.1f}" if ra and rb else None}
+    return out
 
 
 def t_outlook(d: Data, entity, **_):
@@ -742,9 +755,73 @@ def t_ledger(d: Data, entity, side="receivables", name=None, **_):
     return out
 
 
-def t_expiry(d: Data, entity, **_):
+def _expiry_rows(d: Data, entity):
+    code = d.entity(entity)
+    codes = [c for c in d.entities if c in d.packs] if code == "group" else [code]
+    rows = []
+    for c in codes:
+        e = (d.pack(c).get("balance_sheet") or {}).get("near_expiry") or {}
+        for x in e.get("all") or e.get("top", []):
+            rows.append({**x, "company": d.short(c)})
+    return rows
+
+
+def _expiry_scenario(d: Data, entity, product, sales_change_pct, days_of_stock_sold):
+    """Re-runs the at-risk calculation (oldest batch first) at a different sales rate, in code.
+    days_of_stock_sold: 'we sell N days of the current stock before expiry' (log 9: 42 days of Pomegranate Juice)."""
+    rows = _expiry_rows(d, entity)
+    if product:
+        q = str(product).lower()
+        rows = [x for x in rows if q in x["description"].lower() or q == x["sku"].lower()]
+        if not rows:
+            raise ValueError(f"No near-expiry batch matches {product!r}")
+    if not all("sold_per_day" in x for x in rows):
+        raise ValueError("This pack was built before FAI kept daily sales rates; re-run the subsidiary")
+    out, before, after = [], 0.0, 0.0
+    for sku in dict.fromkeys(x["sku"] for x in rows):
+        g = sorted([x for x in rows if x["sku"] == sku], key=lambda x: x["days_left"])
+        rate = g[0]["sold_per_day"]
+        if days_of_stock_sold is not None:
+            if not product:
+                raise ValueError("days_of_stock_sold needs a product")
+            first = max(g[0]["days_left"], 1)
+            mult = float(days_of_stock_sold) / first
+        else:
+            mult = 1 + float(sales_change_pct or 0) / 100
+        cum = risk_so_far = 0.0
+        for x in g:
+            cum += x["value"]
+            risk = max(0.0, cum - rate * mult * max(x["days_left"], 0)) - risk_so_far
+            risk_so_far += risk
+            before += x["at_risk"]
+            after += risk
+            out.append({"product": x["description"], "company": x["company"], "batch": x["batch"],
+                        "value": _A(x["value"]), "days_left": x["days_left"], "at_risk_now": _A(x["at_risk"]),
+                        "at_risk_in_scenario": _A(risk)})
+        sales = f"{(mult - 1) * 100:+.1f}%"
+    return {"scenario": (f"{days_of_stock_sold} days of current sales sold before the first batch expires"
+                         if days_of_stock_sold is not None else f"daily sales rate {float(sales_change_pct):+g}%"),
+            "implied_sales_rate_change": sales if len(out) and days_of_stock_sold is not None else None,
+            "batches": out, "at_risk_now_total": _A(before), "at_risk_in_scenario_total": _A(after),
+            "reduction": _V(before - after),
+            "method": "Oldest batch sold first; sales rate = YTD daily cost of sales for the product, changed as "
+                      "stated. Stock values at cost. Not part of the approved forecast."}
+
+
+def t_expiry(d: Data, entity, product=None, sales_change_pct=None, days_of_stock_sold=None, **_):
+    if sales_change_pct is not None or days_of_stock_sold is not None:
+        return _expiry_scenario(d, entity, product, sales_change_pct, days_of_stock_sold)
     ent, b = _bs(d, entity)
     e = b["near_expiry"]
+    if product:
+        rows = [x for x in _expiry_rows(d, entity) if str(product).lower() in x["description"].lower()]
+        if not rows:
+            raise ValueError(f"No near-expiry batch matches {product!r}")
+        return {"entity": ent, "window": f"expiring within {e['window_days']} days", "method": e["method"],
+                "batches_list": [{"product": x["description"], "company": x["company"], "batch": x["batch"],
+                                  "value": _A(x["value"]), "expiry_date": x["expiry_date"],
+                                  "days_left": x["days_left"], "days_of_sales_held": x["days_of_sales"],
+                                  "at_risk": _A(x["at_risk"])} for x in rows]}
     return {"entity": ent, "window": f"expiring within {e['window_days']} days", "value_near_expiry": _A(e["total"]),
             "share_of_inventory": _pc(e["share_of_inventory_pct"]), "batches": e["batches"],
             "value_at_risk_of_expiring_unsold": _A(e["at_risk_total"]), "method": e["method"],
@@ -770,8 +847,16 @@ TOOLS = [
                       "description": "Optional customer or supplier name, e.g. 'Saffron Bay'"}},
                       "required": ["entity", "side"]}},
     {"name": "stock_near_expiry", "description": "Stock expiring within 90 days: value, share of inventory, "
-     "batches, and the value at risk of expiring unsold at the current sales rate. Subsidiary or 'group'.",
-     "input_schema": {"type": "object", "properties": {"entity": ENT}, "required": ["entity"]}},
+     "batches, and the value at risk of expiring unsold at the current sales rate. Subsidiary or 'group'. "
+     "Scenario, in code: pass sales_change_pct (e.g. 50 for selling 50% faster) or days_of_stock_sold with a product "
+     "(e.g. 42: 'we sell 42 days of current stock before it expires') to get the at-risk value in that case.",
+     "input_schema": {"type": "object", "properties": {
+         "entity": ENT,
+         "product": {"type": "string", "description": "Optional product name or code, e.g. 'pomegranate'"},
+         "sales_change_pct": {"type": "number", "description": "Optional % change to the daily sales rate"},
+         "days_of_stock_sold": {"type": "number", "description": "Optional: days of current-rate sales sold "
+                                "before the first batch of the product expires"}},
+         "required": ["entity"]}},
     {"name": "list_entities", "description": "Which subsidiaries have packs, their approval status, whether the group "
      "is consolidated, and the materiality rules.", "input_schema": {"type": "object", "properties": {}}},
     {"name": "pnl_summary", "description": "YTD P&L (revenue, COGS, gross profit, G&A, payroll, operating profit) "
