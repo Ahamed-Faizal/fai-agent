@@ -173,8 +173,9 @@ def style_errors(texts) -> list:
                 errs.append({"rule": "plain_language", "where": loc, "detail": f"unclear wording: '{phrase}'"})
         # MIS review 10 Dec: never a bare "forecast": say forecast of what (operating profit, revenue ...)
         for sent in re.split(r"(?<=[.;!?])\s+", low):
+            # only where a forecast figure is quoted (live run 10 Dec: "not in the approved forecast" is fine)
             if (re.search(r"\bforecast", sent) or re.search(r"\b(outlook|latest estimate)\b[^.;]*\baed\b", sent)) \
-                    and not FORECAST_MEASURE_RE.search(sent):
+                    and re.search(r"\baed\b|\d", sent) and not FORECAST_MEASURE_RE.search(sent):
                 errs.append({"rule": "vague_forecast", "where": loc,
                              "detail": "say what is forecast, e.g. 'forecast operating profit' or 'forecast revenue'"})
             if re.search(r"\b(is|are) forecast(ed)?\b", sent):

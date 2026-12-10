@@ -190,6 +190,17 @@ def _():
     raise AssertionError("approval of an already-approved pack was accepted")
 
 
+@case("Live run 10 Dec: a headline whose second clause is about revenue is not a contradiction", "Challenging")
+def _():
+    ddf2 = copy.deepcopy(DDF)
+    ddf2["commentary"]["executive_summary"]["headline"] = (
+        "Operating profit AED 1.61m behind budget at AED 6.97m: higher rice purchase costs outweighed revenue "
+        "AED 1.47m ahead of budget.")
+    r = grp.review([ddf2, MSF2], MAP)
+    assert not any(x["title"] == "Commentary contradicts the numbers" and x["entity"] == 1100
+                   for x in r["discrepancies"]), r["discrepancies"]
+
+
 if __name__ == "__main__":
     w = max(len(r[1]) for r in results)
     for kind, name, status, detail in results:

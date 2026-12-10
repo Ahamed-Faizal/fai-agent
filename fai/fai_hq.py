@@ -27,8 +27,8 @@ def _line(a, b, cost=False):
     return {"actual": round(a, 2), "budget": round(b, 2), "variance": round(v, 2),
             "variance_pct": (v / abs(b)) if b else None,
             "direction": "on budget" if abs(v) < 0.5 else ("favourable" if fav else "adverse"),
-            "position": ("under budget" if v < 0 else "over budget") if cost else
-                        ("ahead of budget" if v > 0 else "behind budget"),
+            "position": "on budget" if abs(v) < 0.5 else (("under budget" if v < 0 else "over budget") if cost else
+                                                          ("ahead of budget" if v > 0 else "behind budget")),
             "material": False, "unbudgeted": b == 0 and a != 0}
 
 
@@ -134,18 +134,32 @@ def load(path: Path | str = HQ_FILE) -> dict | None:
                    "approved_by": "Group Finance", "approved_at": "", "run_id": "head-office"},
         "pnl_summary": pnl,
         "ga_by_account": [{"gl_account": r.GL_ACCOUNT, "description": r.GL_DESCRIPTION,
-                           "actual": float(r.YTD_ACTUAL_AED), "budget": float(r.YTD_BUDGET_AED)}
+                           **_line(float(r.YTD_ACTUAL_AED), float(r.YTD_BUDGET_AED), cost=True)}
                           for r in ga.itertuples()],
         "payroll_by_dept": [{"cost_center": r.COST_CENTER, "department": r.DEPARTMENT,
-                             "actual": float(r.YTD_ACTUAL_AED), "budget": float(r.YTD_BUDGET_AED),
+                             **_line(float(r.YTD_ACTUAL_AED), float(r.YTD_BUDGET_AED), cost=True),
                              "headcount_closing": {"actual": int(r.HEADCOUNT_ACTUAL),
-                                                   "budget": int(r.HEADCOUNT_BUDGET)}} for r in pay.itertuples()],
+                                                   "budget": int(r.HEADCOUNT_BUDGET)},
+                             "overtime": {"actual": 0.0, "budget": 0.0},
+                             "cost_per_head_month": {
+                                 "actual": float(r.YTD_ACTUAL_AED) / max(int(r.HEADCOUNT_ACTUAL), 1) / period_to,
+                                 "budget": float(r.YTD_BUDGET_AED) / max(int(r.HEADCOUNT_BUDGET), 1) / period_to}}
+                            for r in pay.itertuples()],
         "revenue_by_category": [], "revenue_by_sku": [], "always_explain": [],
         "fm_reasons": {**{r.GL_ACCOUNT: r.REASON for r in ga.itertuples() if isinstance(r.REASON, str) and r.REASON},
                        **{r.COST_CENTER: r.REASON for r in pay.itertuples()
                           if isinstance(r.REASON, str) and r.REASON}},
         "forecast": {"horizon_label": "Nov-Dec", "pnl": fc, "sku": [], "sensitivity": None,
-                     "method": info["FORECAST_METHOD"]},
+                     "method": info["FORECAST_METHOD"], "assumptions_applied": [],
+                     "ga": [{"id": r.GL_ACCOUNT, "item": r.GL_DESCRIPTION, "assumption": "budget",
+                             "ytd_actual": float(r.YTD_ACTUAL_AED), "forecast": float(r.FY_BUDGET_AED - r.YTD_BUDGET_AED),
+                             "rest_budget": float(r.FY_BUDGET_AED - r.YTD_BUDGET_AED),
+                             "fy_budget": float(r.FY_BUDGET_AED)} for r in ga.itertuples()],
+                     "payroll": [{"id": r.COST_CENTER, "item": r.DEPARTMENT, "assumption": "budget",
+                                  "ytd_actual": float(r.YTD_ACTUAL_AED),
+                                  "forecast": float(r.FY_BUDGET_AED - r.YTD_BUDGET_AED),
+                                  "rest_budget": float(r.FY_BUDGET_AED - r.YTD_BUDGET_AED),
+                                  "fy_budget": float(r.FY_BUDGET_AED)} for r in pay.itertuples()]},
         "balance_sheet": balance_sheet,
         "checks": checks,
     }

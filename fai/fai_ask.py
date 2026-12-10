@@ -59,21 +59,41 @@ def _P(x):
 class Data:
     """Read-only view of the approved session data handed to the tools."""
 
+    HQ_NAMES = ("head office", "head-office", "headoffice", "hq", "headquarters", "group head office",
+                "falcon crest head office", "falcon crest group (head office)", "holding company", "parent")
+
     def __init__(self, packs: dict, entities: dict, cons: dict | None = None, review: dict | None = None,
                  emails: list | None = None):
         self.packs, self.entities, self.cons, self.review, self.emails = packs, entities, cons, review, emails or []
+        self.hq = None
+        if cons and (cons.get("header") or {}).get("head_office"):
+            import fai_hq
+            self.hq = fai_hq.load()
 
     def entity(self, ref) -> int | str:
         r = str(ref or "").strip().lower()
+        if r in self.HQ_NAMES or r.startswith("head office"):
+            if not self.hq:
+                raise ValueError("The head office is available once the group is consolidated in this session")
+            return "hq"
         if r in ("group", "falcon crest", "falcon crest group", "consolidated", "1000"):
             return "group"
         for code, e in self.entities.items():
             if r in (str(code), e["name"].lower(), e["short"].lower()) or (r and r in e["name"].lower()):
                 return code
         raise ValueError(f"Unknown entity {ref!r}. Use one of: group, "
-                         + ", ".join(f"{e['short']} ({c})" for c, e in self.entities.items()))
+                         + ", ".join(f"{e['short']} ({c})" for c, e in self.entities.items())
+                         + (", Head office" if self.hq else ""))
+
+    def name(self, code) -> str:
+        return "Falcon Crest Group (head office)" if code == "hq" else self.entities[code]["name"]
+
+    def short(self, code) -> str:
+        return "Head office" if code == "hq" else self.entities[code]["short"]
 
     def pack(self, code):
+        if code == "hq":
+            return self.hq
         if code not in self.packs:
             raise ValueError(f"{self.entities[code]['short']} has no pack yet in this session")
         return self.packs[code]
@@ -113,15 +133,26 @@ def t_pnl(d: Data, entity, **_):
     lines = {}
     for k, lab, s in LINES:
         v = p[k]
+        if code == "hq" and k in ("revenue", "cogs", "gross_profit"):
+            continue
+        if code == "hq" and k == "operating_result":
+            lab = "Operating loss (= head-office costs)"
         lines[lab] = {"actual": _A(v["actual"]), "budget": _A(v["budget"]),
                       "variance": _V(s * v["variance"]), "variance_pct": _P(None if v["variance_pct"] is None
                                                                             else s * v["variance_pct"]),
                       "direction": v["direction"], "position": v["position"], "material": v["material"]}
     m = p["gp_margin_pct"]
-    return {"entity": d.entities[code]["name"], "period": "YTD Oct-2026", "lines": lines,
-            "gross_margin": {"actual": f"{m['actual']:.1f}%", "budget": f"{m['budget']:.1f}%",
-                             "change": f"{m['variance_pts']:.1f}%"},
-            "closing_headcount": p["headcount_closing"]}
+    out = {"entity": d.name(code), "period": "YTD Oct-2026", "lines": lines,
+           "gross_margin": None if m["actual"] is None else {
+               "actual": f"{m['actual']:.1f}%", "budget": f"{m['budget']:.1f}%", "change": f"{m['variance_pts']:.1f}%"},
+           "closing_headcount": p["headcount_closing"]}
+    if code == "hq":
+        out["note"] = ("The head office has no revenue: G&A and payroll are its costs, so its operating profit is a "
+                       "loss equal to those costs. Its dividend income from the subsidiaries is below operating "
+                       "profit and eliminated on consolidation.")
+        out["head_office_costs"] = {"actual": _A(p["ga_expenses"]["actual"] + p["payroll"]["actual"]),
+                                    "budget": _A(p["ga_expenses"]["budget"] + p["payroll"]["budget"])}
+    return out
 
 
 def _sku_detail(s, reason):
@@ -144,6 +175,8 @@ def _sku_detail(s, reason):
 
 def t_drivers(d: Data, entity, area, **_):
     code = d.entity(entity)
+    if code == "hq":
+        raise ValueError("The head office has no driver analysis: use item_detail for its accounts and departments")
     if area not in AREAS:
         raise ValueError("area must be one of revenue, gross_profit, ga, payroll")
     if code == "group":
@@ -188,24 +221,42 @@ def t_drivers(d: Data, entity, area, **_):
             "top_drivers": out}
 
 
+def _full_year(p, kind, item_id):
+    """Full-year view of one product, account or department: YTD actual + Nov-Dec forecast vs full-year budget."""
+    f = p.get("forecast") or {}
+    r = next((x for x in f.get(kind, []) if x["id"] == item_id), None)
+    if not r:
+        return None
+    if kind == "sku":
+        le, fy = r["ytd_actual"]["revenue"] + r["forecast"]["revenue"], r["fy_budget"]["revenue"]
+        return {"measure": "revenue", "nov_dec_forecast": _A(r["forecast"]["revenue"]), "latest_estimate": _A(le),
+                "full_year_budget": _A(fy), "vs_budget": _V(le - fy), "forecast_assumption": r["assumption"]}
+    le, fy = r["ytd_actual"] + r["forecast"], r["fy_budget"]
+    return {"measure": "cost", "nov_dec_forecast": _A(r["forecast"]), "latest_estimate": _A(le),
+            "full_year_budget": _A(fy), "vs_budget": _V(fy - le), "forecast_assumption": r["assumption"],
+            "note": "vs_budget positive = under budget (favourable)"}
+
+
 def t_item(d: Data, entity, query, **_):
     code = d.entity(entity)
     if code == "group":
-        raise ValueError("Ask about an item within one subsidiary")
+        raise ValueError("Ask about an item within one company: Dune & Date Foods, Mirage Sips or Head office")
     p = d.pack(code)
     q = str(query).lower().strip()
     reasons = p.get("fm_reasons", {})
     hits = []
     for s in p["revenue_by_sku"]:
         if q in s["sku_code"].lower() or q in s["description"].lower() or q == s["category"].lower():
-            hits.append({"type": "product", **_sku_detail(s, reasons.get(s["sku_code"]))})
+            hits.append({"type": "product", **_sku_detail(s, reasons.get(s["sku_code"])),
+                         "full_year": _full_year(p, "sku", s["sku_code"])})
     for g in p["ga_by_account"]:
         if q in g["gl_account"] or q in g["description"].lower():
             hits.append({"type": "G&A account", "id": g["gl_account"], "item": g["description"],
                          "actual": _A(g["actual"]), "budget": _A(g["budget"]), "variance": _V(-g["variance"]),
                          "variance_pct": _P(None if g["variance_pct"] is None else -g["variance_pct"]),
                          "position": g["position"], "material": g["material"],
-                         "finance_manager_reason": reasons.get(g["gl_account"], "not supplied")})
+                         "finance_manager_reason": reasons.get(g["gl_account"], "not supplied"),
+                         "full_year": _full_year(p, "ga", g["gl_account"])})
     for x in p["payroll_by_dept"]:
         if q in x["cost_center"].lower() or q in x["department"].lower():
             hits.append({"type": "payroll department", "id": x["cost_center"], "item": x["department"],
@@ -216,10 +267,11 @@ def t_item(d: Data, entity, query, **_):
                          "overtime": {"actual": _A(x["overtime"]["actual"]), "budget": _A(x["overtime"]["budget"])},
                          "cost_per_head_month": {"actual": f"AED {x['cost_per_head_month']['actual']:.2f}",
                                                  "budget": f"AED {x['cost_per_head_month']['budget']:.2f}"},
-                         "finance_manager_reason": reasons.get(x["cost_center"], "not supplied")})
+                         "finance_manager_reason": reasons.get(x["cost_center"], "not supplied"),
+                         "full_year": _full_year(p, "payroll", x["cost_center"])})
     if not hits:
-        raise ValueError(f"No product, G&A account or department matches {query!r} in {d.entities[code]['short']}")
-    return {"entity": d.entities[code]["name"], "matches": hits[:6]}
+        raise ValueError(f"No product, G&A account or department matches {query!r} in {d.short(code)}")
+    return {"entity": d.name(code), "matches": hits[:6]}
 
 
 def t_outlook(d: Data, entity, **_):
@@ -247,14 +299,19 @@ def t_outlook(d: Data, entity, **_):
     lines = {}
     for k, lab, s in LINES:
         v = f["pnl"][k]
+        if code == "hq" and k in ("revenue", "cogs", "gross_profit"):
+            continue
+        if code == "hq" and k == "operating_result":
+            lab = "Operating loss (= head-office costs)"
         lines[lab] = {"ytd_actual": _A(v["ytd_actual"]), "nov_dec_forecast": _A(v["forecast"]),
                       "latest_estimate": _A(v["latest_estimate"]), "full_year_budget": _A(v["fy_budget"]),
                       "vs_budget": _V(s * v["le_vs_budget"])}
     sens = f.get("sensitivity") or {}
-    return {"entity": d.entities[code]["name"], "method": f["method"], "lines": lines,
+    return {"entity": d.name(code), "method": f["method"], "lines": lines,
             "finance_manager_assumptions": [{"item": a["item"], "assumption": a["description"], "reason": a["reason"],
                                              "operating_profit_vs_trend": _V(a["impact_vs_trend_op"])}
-                                            for a in f["assumptions_applied"] if abs(a["impact_vs_trend_op"]) >= 500],
+                                            for a in f.get("assumptions_applied", [])
+                                            if abs(a["impact_vs_trend_op"]) >= 500],
             "sensitivity": {"name": sens.get("name"), "description": sens.get("description"),
                             "operating_profit_impact": _V(sens.get("impact", {}).get("operating_result")),
                             "operating_profit_latest_estimate_with_it": _A(sens.get("operating_result_le"))} if sens else None}
@@ -271,6 +328,8 @@ def _match_skus(rows, target):
 def t_what_if(d: Data, entity, changes=None, headcount_changes=None, **_):
     """Re-run Nov-Dec in code with % changes to price / unit cost / volume, and headcount changes."""
     code = d.entity(entity)
+    if code == "hq":
+        raise ValueError("Scenarios work on the subsidiaries' products and headcount, not the head office")
     codes = list(d.entities) if code == "group" else [code]
     changes, headcount_changes = changes or [], headcount_changes or []
     if not changes and not headcount_changes:
@@ -318,6 +377,9 @@ def t_what_if(d: Data, entity, changes=None, headcount_changes=None, **_):
     if not detail:
         raise ValueError("Nothing in the data matches those changes")
     budget = sum(d.pack(c)["forecast"]["pnl"]["operating_result"]["fy_budget"] for c in codes)
+    if code == "group" and d.hq:      # group totals include head-office costs
+        base_le += d.hq["forecast"]["pnl"]["operating_result"]["latest_estimate"]
+        budget += d.hq["forecast"]["pnl"]["operating_result"]["fy_budget"]
     return {"scope": "Falcon Crest Group" if code == "group" else d.entities[code]["name"],
             "applies_to": "November-December forecast only; YTD actuals unchanged; not part of the approved forecast",
             "changes": detail, "operating_profit_change_total": _V(total),
@@ -341,6 +403,8 @@ def _realism(x: float, lever: str) -> str:
 def t_goal_seek(d: Data, entity, metric, target, items="all", **_):
     """Work back from a target, in code: the price or unit cost change needed on the chosen products."""
     code = d.entity(entity)
+    if code == "hq":
+        raise ValueError("Goal seek works on the subsidiaries' products, not the head office")
     codes = list(d.entities) if code == "group" else [code]
     rows, ytd = [], []
     for c in codes:
@@ -350,6 +414,9 @@ def t_goal_seek(d: Data, entity, metric, target, items="all", **_):
         raise ValueError(f"No product or category matches {items!r}")
     le = sum(d.pack(c)["forecast"]["pnl"]["operating_result"]["latest_estimate"] for c in codes)
     fy = sum(d.pack(c)["forecast"]["pnl"]["operating_result"]["fy_budget"] for c in codes)
+    if code == "group" and d.hq:      # group totals include head-office costs
+        le += d.hq["forecast"]["pnl"]["operating_result"]["latest_estimate"]
+        fy += d.hq["forecast"]["pnl"]["operating_result"]["fy_budget"]
     out = {"entity": "Falcon Crest Group" if code == "group" else d.entities[code]["name"],
            "items": [r["item"] for r in rows],
            "applies_to": "November-December forecast, as a change from 1 November; not part of the approved forecast"}
@@ -430,17 +497,25 @@ def t_review(d: Data, **_):
 def t_contribution(d: Data, **_):
     if not d.cons:
         raise ValueError("The group has not been consolidated yet in this session")
-    return {"operating_profit_variance_by_company": [
-        {"entity": c["entity_name"], "operating_profit": _A(c["operating_result"]["actual"]),
-         "budget": _A(c["operating_result"]["budget"]), "variance": _V(c["operating_result"]["variance"]),
-         "share_of_group_variance": _P(c["share_of_group_variance"])} for c in d.cons["contribution"]],
+    def row(c):
+        if not (c["revenue"]["actual"] or c["revenue"]["budget"]):      # head office: a cost centre
+            return {"entity": c["entity_name"], "head_office_costs": _A(c["operating_result"]["actual"]),
+                    "budget_costs": _A(c["operating_result"]["budget"]),
+                    "variance": _V(c["operating_result"]["variance"]),
+                    "share_of_group_variance": _P(c["share_of_group_variance"]),
+                    "note": "no revenue; its costs reduce group operating profit"}
+        return {"entity": c["entity_name"], "operating_profit": _A(c["operating_result"]["actual"]),
+                "budget": _A(c["operating_result"]["budget"]), "variance": _V(c["operating_result"]["variance"]),
+                "share_of_group_variance": _P(c["share_of_group_variance"])}
+    return {"operating_profit_variance_by_company": [row(c) for c in d.cons["contribution"]],
         "intercompany_eliminations": [{"entry": e["description"], "amount": _A(e["actual"]),
                                        "balance_sheet": e["balance_sheet"]} for e in d.cons["elimination_entries"]],
         "new_unbudgeted_products": [{"entity": n["entity_name"], "item": n["item"], "revenue": _A(n["actual"])}
                                     for n in d.cons["new_skus"]]}
 
 
-ENT = {"type": "string", "description": "'group', or a subsidiary name such as 'Dune & Date Foods' or 'Mirage Sips'"}
+ENT = {"type": "string", "description": "'group', a subsidiary ('Dune & Date Foods', 'Mirage Sips'), or 'Head office' "
+       "(Falcon Crest's own costs: group executive office, finance, HR & legal)"}
 TOOLS = [
     {"name": "list_entities", "description": "Which subsidiaries have packs, their approval status, whether the group "
      "is consolidated, and the materiality rules.", "input_schema": {"type": "object", "properties": {}}},
@@ -452,7 +527,9 @@ TOOLS = [
      "input_schema": {"type": "object", "properties": {"entity": ENT, "area": {"type": "string",
                       "enum": ["revenue", "gross_profit", "ga", "payroll"]}}, "required": ["entity", "area"]}},
     {"name": "item_detail", "description": "Full detail for a product (SKU), product category, G&A account or "
-     "payroll department in one subsidiary: YTD vs budget, quantity, price, unit cost, effects, headcount, reason.",
+     "payroll department in one company (a subsidiary or the head office): YTD vs budget, quantity, price, unit "
+     "cost, effects, headcount, reason, and the full-year view (Nov-Dec forecast, latest estimate vs full-year "
+     "budget). For a group total of an account, call it for each company.",
      "input_schema": {"type": "object", "properties": {"entity": ENT, "query": {"type": "string",
                       "description": "Name, code or category, e.g. 'basmati', 'rice', 'DDF-1001', 'legal', 'Finance'"}},
                       "required": ["entity", "query"]}},

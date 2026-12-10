@@ -136,7 +136,10 @@ def review(packages: list[dict], mapping: pd.DataFrame) -> dict:
                                                           for i, t in enumerate(es.get("key_messages", []))]
         for where, t in texts:
             for sent in re.split(r"(?<=[.;])\s+", t):
-                low = sent.lower().strip()
+                # only the opening clause states the line's own direction (live run 10 Dec: "Operating profit
+                # AED 1.61m behind budget at AED 6.97m: ... outweighed revenue AED 1.47m ahead of budget")
+                low = re.split(r"[:;]\s| as | but | while | although | whereas | outweigh| offset",
+                               sent.lower().strip(), maxsplit=1)[0]
                 key = next((k for w, k in line_words.items() if low.startswith(w)), None)
                 if key is None or key in ("ga_expenses", "payroll"):
                     continue

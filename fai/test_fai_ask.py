@@ -102,10 +102,10 @@ def _():
     assert r["status"] == "PASS", r["check"]
 
 
-@case("Goal-seek works for the whole group")
+@case("Goal-seek works for the whole group (head-office costs included: gap AED 7.14m)")
 def _():
     r = A.run_tool(D, "goal_seek", {"entity": "group", "metric": "operating_profit", "target": "budget"})
-    assert r["ok"] and r["result"]["gap_to_close"] == "+AED 7.03m", r
+    assert r["ok"] and r["result"]["gap_to_close"] == "+AED 7.14m", r
 
 
 @case("Unknown item returns an error to Claude instead of crashing", "Challenging")
@@ -141,6 +141,42 @@ def _():
 def _():
     chk = A.check_answer("Operating result down 2.1 pts.", [])
     assert {e["rule"] for e in chk["errors"]} >= {"terminology", "unit_style"}
+
+
+@case("Live run 10 Dec: the head office is an entity (P&L as costs, accounts with full-year view)", "Standard")
+def _():
+    r = A.run_tool(D, "item_detail", {"entity": "Head office", "query": "rent"})
+    m = r["result"]["matches"][0]
+    assert r["ok"] and m["item"] == "Office Rent" and m["position"] == "on budget"
+    assert m["full_year"]["latest_estimate"] == "AED 540k"
+    p = A.run_tool(D, "pnl_summary", {"entity": "HQ"})["result"]
+    assert "Operating loss (= head-office costs)" in p["lines"] and "Revenue" not in p["lines"]
+    c = A.run_tool(D, "group_contribution", {})["result"]["operating_profit_variance_by_company"]
+    assert c[-1]["entity"] == "Head office" and "head_office_costs" in c[-1]
+
+
+@case("Live run 10 Dec: item detail answers 'full-year forecast for rent'", "Standard")
+def _():
+    m = A.run_tool(D, "item_detail", {"entity": "Dune & Date Foods", "query": "rent"})["result"]["matches"][0]
+    assert m["full_year"] == {"measure": "cost", "nov_dec_forecast": "AED 360k", "latest_estimate": "AED 2.16m",
+                              "full_year_budget": "AED 2.16m", "vs_budget": "+AED 0k", "forecast_assumption": "trend",
+                              "note": "vs_budget positive = under budget (favourable)"}
+
+
+@case("Group what-if includes head-office costs in the latest estimate", "Challenging")
+def _():
+    r = A.run_tool(D, "what_if", {"entity": "group", "changes": [{"lever": "price", "pct": 0, "target": "all"}]})
+    assert r["result"]["operating_profit_latest_estimate_before"] == "AED 9.21m"
+    assert not A.run_tool(D, "what_if", {"entity": "Head office", "changes": [{"lever": "price", "pct": 1}]})["ok"]
+
+
+@case("Live run 10 Dec: 'not in the approved forecast' passes; a forecast figure without its measure fails",
+      "Challenging")
+def _():
+    ok = A.check_answer("It changes only the Nov-Dec forecast. It is not in the approved forecast.", [])
+    assert not any(e["rule"] == "vague_forecast" for e in ok["errors"])
+    bad = A.check_answer("The full-year forecast is AED 9.21m.", [{"x": "AED 9.21m"}])
+    assert any(e["rule"] == "vague_forecast" for e in bad["errors"])
 
 
 if __name__ == "__main__":
