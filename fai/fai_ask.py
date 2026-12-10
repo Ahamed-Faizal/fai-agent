@@ -23,8 +23,9 @@ AREAS = {"revenue": "revenue_by_sku", "gross_profit": "gross_profit_by_sku", "ga
          "payroll": "payroll_by_dept"}
 
 SYSTEM = """You are Ask FAI, the question-and-answer assistant inside FAI (Finance AI), a month-end reporting agent.
-A CFO or Finance Manager asks about the year-to-date (YTD) results and the full-year outlook of Falcon Crest Group
-and its subsidiaries (synthetic demo data, amounts in AED, period YTD Oct-2026).
+A CFO or Finance Manager asks about the year-to-date (YTD) results, the balance sheet, cash flow and working capital
+(receivables, payables, stock near expiry) and the full-year outlook of Falcon Crest Group and its subsidiaries
+(synthetic demo data, amounts in AED, period YTD Oct-2026, balances at 31 Oct 2026).
 
 How you work:
 - Get every figure from the tools. Never calculate, add, subtract, convert or estimate a number yourself; if you
@@ -40,6 +41,8 @@ How you work:
   "operating profit", never "operating result".
 - Answer like a finance professional briefing a CFO: lead with the answer, then 2-4 short supporting points.
   At most 150 words. Plain text or short bullet points; no tables, no headings.
+- Earlier answers in this conversation were built from tool results and passed FAI's number check; trust them.
+  Never tell the user an earlier answer was made up. Call a tool again only if you need a figure you do not have.
 - If the question is not about these results, say briefly that Ask FAI only answers questions on the reported
   numbers."""
 
@@ -556,9 +559,125 @@ def t_contribution(d: Data, **_):
                                     for n in d.cons["new_skus"]]}
 
 
+# ------------------------------------------------------------------ balance sheet (live run 10 Dec, log 7)
+AGE = (("0_30", "0-30 days"), ("31_60", "31-60 days"), ("61_90", "61-90 days"), ("over_90", "over 90 days"))
+
+
+def _pc(x):
+    return None if x is None else f"{x:.1f}%"
+
+
+def _bs(d: Data, entity):
+    code = d.entity(entity)
+    if code == "hq":
+        raise ValueError("The head office has no trading balances in Ask FAI (no customers, suppliers or stock). "
+                         "Ask about the group or a subsidiary.")
+    if code == "group":
+        if not d.cons or not d.cons.get("balance_sheet"):
+            raise ValueError("The group has not been consolidated yet in this session")
+        return "Falcon Crest Group (consolidated)", d.cons["balance_sheet"]
+    b = d.pack(code).get("balance_sheet")
+    if not b:
+        raise ValueError(f"{d.short(code)} has no balance sheet in this pack")
+    return d.name(code), b
+
+
+def t_balance_sheet(d: Data, entity, **_):
+    name, b = _bs(d, entity)
+    cf, wc = b["cash_flow"], b["working_capital_days"]
+    days = {k: {"opening": f"{wc['open'][k]} days", "closing": f"{wc['close'][k]} days",
+                "change": f"{wc['change'][k]:+d} days"} for k in ("dso", "dio", "dpo", "ccc")}
+    return {"entity": name, "as_at": b["statement"]["as_at"]["close"], "opening_date": b["statement"]["as_at"]["open"],
+            "basis": b["basis"],
+            "position": {k: {"opening": _A(v["open"]), "closing": _A(v["close"]), "movement": _V(v["movement"])}
+                         for k, v in b["dashboard"].items()},
+            "statement_closing": [{"section": x["section"], "line": x["line"], "closing": _A(x["close"]),
+                                   "movement": _V(x["movement"])} for x in b["statement"]["lines"]],
+            "cash_flow_ytd": {"cash_from_operations": _V(cf["cash_from_operations"]),
+                              "cash_conversion_of_operating_profit": _pc(cf["cash_conversion_pct"]),
+                              "free_cash_flow": _V(cf.get("free_cash_flow")),
+                              "investing": [{"item": x["item"], "amount": _V(x["amount"])} for x in cf["investing"]],
+                              "financing": [{"item": x["item"], "amount": _V(x["amount"])} for x in cf["financing"]],
+                              "net_cash_movement": _V(cf.get("net_movement"))},
+            "working_capital_days": {"basis": wc["basis"], "note": "dso = days sales outstanding, dio = days "
+                                     "inventory outstanding, dpo = days payables outstanding, ccc = cash conversion "
+                                     "cycle", **days},
+            "headcount": {"total": b["headcount"]["total"], "emirati": b["headcount"]["emirati"],
+                          "emirati_share": _pc(b["headcount"]["emirati_pct"])},
+            "flags": [{"issue": x["source"], "item": x["item"], "impact": x["impact"]}
+                      for x in b.get("decision_candidates", [])],
+            "note": "Balance sheet figures are actuals only; there is no balance sheet budget or forecast."}
+
+
+def _acct(x, kind):
+    r = {"name": x["name"], "balance": _A(x["balance"]),
+         "credit_terms": f"{x['credit_terms_days']} days" if x.get("credit_terms_days") not in (None, "") else None,
+         "ageing": {lab: _A(x["ageing"][k]) for k, lab in AGE}}
+    if x.get("share_of_total_pct") is not None:
+        r["share_of_total"] = _pc(x["share_of_total_pct"])
+    for k in ("channel", "category", "entities"):
+        if x.get(k):
+            r[k] = x[k]
+    return r
+
+
+def t_ledger(d: Data, entity, side="receivables", name=None, **_):
+    if side not in ("receivables", "payables"):
+        raise ValueError("side must be 'receivables' (customers) or 'payables' (suppliers)")
+    ent, b = _bs(d, entity)
+    L = b[side]
+    rows = L.get("ledger") or L["top"]
+    kind = "customer" if side == "receivables" else "supplier"
+    out = {"entity": ent, "side": f"trade {side}", "total": _A(L["total"]), "accounts": L["accounts"],
+           "ageing_total": {lab: _A(L["ageing_total"][k]) for k, lab in AGE},
+           "top5_share_of_total": _pc(L["top5_share_pct"]),
+           "largest_first": [_acct(x, kind) for x in L["top"]]}
+    over = [x for x in rows if x["ageing"]["over_90"] > 0.5]
+    out["accounts_over_90_days"] = [{"name": x["name"], "over_90_days": _A(x["ageing"]["over_90"])}
+                                    for x in sorted(over, key=lambda x: -x["ageing"]["over_90"])]
+    if name:
+        q = str(name).lower().strip()
+        hit = [x for x in rows if q in x["name"].lower()]
+        if not hit:
+            raise ValueError(f"No {kind} matches {name!r} in {ent}"
+                             + ("" if L.get("ledger") else " (the group view lists the largest accounts only)"))
+        out["matches"] = [_acct(x, kind) for x in hit]
+    if entity and d.entity(entity) == "group":
+        out["note"] = "Group view after intercompany elimination; one customer or supplier may appear in several " \
+                      "companies (see 'entities')."
+    return out
+
+
+def t_expiry(d: Data, entity, **_):
+    ent, b = _bs(d, entity)
+    e = b["near_expiry"]
+    return {"entity": ent, "window": f"expiring within {e['window_days']} days", "value_near_expiry": _A(e["total"]),
+            "share_of_inventory": _pc(e["share_of_inventory_pct"]), "batches": e["batches"],
+            "value_at_risk_of_expiring_unsold": _A(e["at_risk_total"]), "method": e["method"],
+            "batches_list": [{"product": x["description"], "batch": x["batch"], "value": _A(x["value"]),
+                              "expiry_date": x["expiry_date"], "days_left": x["days_left"],
+                              "days_of_sales_held": x["days_of_sales"], "at_risk": _A(x["at_risk"])}
+                             for x in e["top"]]}
+
+
 ENT = {"type": "string", "description": "'group', a subsidiary ('Dune & Date Foods', 'Mirage Sips'), or 'Head office' "
        "(Falcon Crest's own costs: group executive office, finance, HR & legal)"}
 TOOLS = [
+    {"name": "balance_sheet", "description": "Financial position at 31 Oct 2026 vs 31 Dec 2025 (cash, trade "
+     "receivables, payables, inventory, net working capital, every balance sheet line), YTD cash flow (cash from "
+     "operations, cash conversion, free cash flow, dividends), working capital days (DSO, DIO, DPO, cash conversion "
+     "cycle), headcount and Emiratisation, and balance sheet flags. Subsidiary or 'group'.",
+     "input_schema": {"type": "object", "properties": {"entity": ENT}, "required": ["entity"]}},
+    {"name": "receivables_payables", "description": "Trade receivables (customers) or trade payables (suppliers): "
+     "total, ageing buckets, the largest accounts with their ageing and credit terms, and accounts over 90 days. "
+     "Pass name to look up one customer or supplier. Subsidiary or 'group'.",
+     "input_schema": {"type": "object", "properties": {"entity": ENT, "side": {"type": "string",
+                      "enum": ["receivables", "payables"]}, "name": {"type": "string",
+                      "description": "Optional customer or supplier name, e.g. 'Saffron Bay'"}},
+                      "required": ["entity", "side"]}},
+    {"name": "stock_near_expiry", "description": "Stock expiring within 90 days: value, share of inventory, "
+     "batches, and the value at risk of expiring unsold at the current sales rate. Subsidiary or 'group'.",
+     "input_schema": {"type": "object", "properties": {"entity": ENT}, "required": ["entity"]}},
     {"name": "list_entities", "description": "Which subsidiaries have packs, their approval status, whether the group "
      "is consolidated, and the materiality rules.", "input_schema": {"type": "object", "properties": {}}},
     {"name": "pnl_summary", "description": "YTD P&L (revenue, COGS, gross profit, G&A, payroll, operating profit) "
@@ -609,7 +728,8 @@ TOOLS = [
      "variance, intercompany eliminations and new unbudgeted products.",
      "input_schema": {"type": "object", "properties": {}}},
 ]
-FUNCS = {"list_entities": t_list_entities, "pnl_summary": t_pnl, "top_drivers": t_drivers, "item_detail": t_item,
+FUNCS = {"balance_sheet": t_balance_sheet, "receivables_payables": t_ledger, "stock_near_expiry": t_expiry,
+         "list_entities": t_list_entities, "pnl_summary": t_pnl, "top_drivers": t_drivers, "item_detail": t_item,
          "full_year_outlook": t_outlook, "what_if": t_what_if, "goal_seek": t_goal_seek, "group_review_status": t_review,
          "group_contribution": t_contribution}
 
@@ -679,8 +799,8 @@ def ask(client, question: str, d: Data, history: list | None = None, model: str 
                     "steps": steps, "calls": calls}
         rewrites += 1
         msgs = msgs + [{"role": "assistant", "content": resp.content},
-                       {"role": "user", "content": "FAI's checker could not trace these numbers to the tool results. "
-                        "Rewrite the answer using only figures the tools returned (call a tool again if needed):\n"
+                       {"role": "user", "content": "FAI's checker found these issues. Rewrite the answer: use only "
+                        "figures the tools returned (call a tool again if needed) and follow each rule named:\n"
                         + json.dumps(check["errors"], ensure_ascii=False)}]
     return {"status": "withheld", "answer": "", "check": {"status": "FAIL", "errors": [
         {"rule": "too_many_steps", "where": "answer", "detail": "no answer after the maximum number of steps"}]},

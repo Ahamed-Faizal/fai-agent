@@ -197,6 +197,34 @@ def _():
         assert not any(e["rule"] == "vague_forecast" for e in errs), (a["q"], errs)
 
 
+@case("Live run 10 Dec (log 7): Ask FAI answers balance sheet questions (largest receivable, ageing, expiry)",
+      "Challenging")
+def _():
+    r = A.run_tool(D, "receivables_payables", {"entity": "group", "side": "receivables"})["result"]
+    top = r["largest_first"][0]
+    assert top["name"] == "Saffron Bay Hypermarkets" and top["balance"] == "AED 6.42m"
+    assert top["ageing"]["over 90 days"] == "AED 1.40m" and r["total"] == "AED 28.26m"
+    one = A.run_tool(D, "receivables_payables", {"entity": "Mirage Sips", "side": "receivables", "name": "swift"})
+    assert one["result"]["matches"][0]["name"] == "Swift Stop Convenience"
+    b = A.run_tool(D, "balance_sheet", {"entity": "Dune & Date Foods"})["result"]
+    assert b["position"]["cash"]["closing"] == "AED 6.58m" and b["working_capital_days"]["ccc"]["closing"] == "68 days"
+    e = A.run_tool(D, "stock_near_expiry", {"entity": "group"})["result"]
+    assert e["value_near_expiry"] == "AED 2.02m" and e["value_at_risk_of_expiring_unsold"] == "AED 226k"
+    assert not A.run_tool(D, "balance_sheet", {"entity": "Head office"})["ok"]
+
+
+@case("Live run 10 Dec (log 7): 'forecast rent expense' names its measure; a bare forecast figure still fails",
+      "Challenging")
+def _():
+    log = Path(__file__).resolve().parent / "testdata" / "ask_answers_log7.json"
+    for a in json.loads(log.read_text()):
+        errs = A.check_answer(a["answer"], [])["errors"]
+        assert not any(e["rule"] == "vague_forecast" for e in errs), (a["q"], errs)
+    for bad in ("The full-year forecast is AED 9.21m.", "The forecast for Nov-Dec is AED 1.09m.",
+                "Mirage Sips is forecast at AED 6.51m."):
+        assert any(e["rule"] == "vague_forecast" for e in A.check_answer(bad, [{"x": "AED 9.21m AED 1.09m AED 6.51m"}])["errors"]), bad
+
+
 if __name__ == "__main__":
     w = max(len(r[1]) for r in results)
     for kind, name, status, detail in results:

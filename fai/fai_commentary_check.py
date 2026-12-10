@@ -172,10 +172,21 @@ def style_errors(texts) -> list:
             if phrase in low:
                 errs.append({"rule": "plain_language", "where": loc, "detail": f"unclear wording: '{phrase}'"})
         # MIS review 10 Dec: never a bare "forecast": say forecast of what (operating profit, revenue ...)
-        for sent in re.split(r"(?<=[.;!?])\s+", low):
-            # only where a forecast figure is quoted (live run 10 Dec: "not in the approved forecast" is fine)
-            if (re.search(r"\bforecast", sent) or re.search(r"\b(outlook|latest estimate)\b[^.;]*\baed\b", sent)) \
-                    and re.search(r"\baed\b|\d", sent) and not FORECAST_MEASURE_RE.search(sent):
+        sents = []  # (sentence, previous sentence on the same line): "... rent expense ... The latest estimate is X"
+        for line in low.splitlines():
+            prev = ""
+            for sent in re.split(r"(?<=[.;!?])\s+", line):
+                sents.append((sent, prev))
+                prev = sent
+        for sent, prev in sents:
+            # only where a forecast figure is quoted (live run 10 Dec: "not in the approved forecast" is fine), and
+            # "forecast <noun>" names its measure (log 7: "forecast rent expense is AED 4.38m" is clear)
+            bare = any(m.group(1) in FORECAST_STOP or re.match(r"[\d+\-–]", m.group(1))
+                       for m in re.finditer(r"\bforecast(?:ed)?\b\s*([^\s,.;:]*)", sent))
+            if (bare or re.search(r"\b(outlook|latest estimate)\b[^.;]*\baed\b", sent)) \
+                    and re.search(r"\baed\b|\d", sent) and not FORECAST_MEASURE_RE.search(sent) \
+                    and not (re.match(r"(the |its )?(full-year )?(latest estimate|outlook)", sent)
+                             and FORECAST_MEASURE_RE.search(prev)):
                 errs.append({"rule": "vague_forecast", "where": loc,
                              "detail": "say what is forecast, e.g. 'forecast operating profit' or 'forecast revenue'"})
             if re.search(r"\b(is|are) forecast(ed)?\b", sent):
@@ -184,8 +195,12 @@ def style_errors(texts) -> list:
     return errs
 
 
-FORECAST_MEASURE_RE = re.compile(r"\b(profit|revenue|sales|margin|costs?|payroll|g&a|expenses|headcount|volumes?|"
-                                 r"cash|price|prices)\b")
+FORECAST_MEASURE_RE = re.compile(r"\b(profit|revenue|sales|margin|costs?|payroll|g&a|expenses?|headcount|volumes?|"
+                                 r"cash|price|prices|rent|rental)\b")
+# words after "forecast" that leave it unnamed: "the forecast is AED 9.21m", "forecast of AED ..."
+FORECAST_STOP = {"", "is", "are", "was", "were", "of", "for", "at", "to", "in", "on", "by", "from", "and", "with",
+                 "aed", "shows", "show", "stands", "remains", "would", "will", "gives", "totals", "total", "comes",
+                 "period", "figure", "number", "amount", "position", "outcome", "result", "results"}
 
 
 def _in(val: float, pool: set, tol: float) -> bool:

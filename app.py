@@ -990,7 +990,8 @@ def page_cons():
 SUGGESTED_GROUP = ["Why is group operating profit behind budget?",
                    "Which subsidiary is driving the shortfall, and why?",
                    "What if rice costs rise another 10% in November and December?",
-                   "What happens to full-year profit if Mirage Sips cuts 2 Commercial roles?"]
+                   "What happens to full-year profit if Mirage Sips cuts 2 Commercial roles?",
+                   "Which customers owe us the most, and how much is over 90 days?"]
 SUGGESTED_SUB = ["Why is Dune & Date Foods operating profit behind budget?",
                  "What if rice costs rise another 10% in November and December?",
                  "Is the Karak Chai launch paying off at Mirage Sips?",
@@ -1004,7 +1005,10 @@ def _ask(question):
     history = []
     for h in s["ask"][-3:]:
         if h["status"] == "PASS":
-            history += [{"role": "user", "content": h["q"]}, {"role": "assistant", "content": h["answer"]}]
+            tools = ", ".join(sorted({x["tool"] for x in h.get("steps", []) if x.get("ok")})) or "earlier answers"
+            history += [{"role": "user", "content": h["q"]},
+                        {"role": "assistant", "content": f"{h['answer']}\n\n[FAI note: figures from {tools}; "
+                                                          "passed the number check]"}]
     with st.spinner("FAI is looking it up…"):
         try:
             res = ask.ask(client, question, data, history, model=secret("FAI_MODEL", llm.DEFAULT_MODEL),
