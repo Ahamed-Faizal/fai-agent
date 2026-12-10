@@ -237,10 +237,52 @@ def _full_year(p, kind, item_id):
             "note": "vs_budget positive = under budget (favourable)"}
 
 
+def _group_item(d: Data, query):
+    """Group view of an item (live run 10 Dec: 'YTD rent expense?' for the group): each company's matches, and for
+    G&A accounts and payroll departments a total added up here, so Claude never adds figures itself. The total is
+    before eliminations; intercompany items are products, which are not totalled."""
+    companies = [c for c in d.entities if c in d.packs] + (["hq"] if d.hq else [])
+    per, tot = [], {"actual": 0.0, "budget": 0.0, "le": 0.0, "fy": 0.0, "fy_ok": True, "n": 0}
+    for c in companies:
+        try:
+            r = t_item(d, c, query)
+        except ValueError:
+            continue
+        per.append(r)
+        p, q = d.pack(c), str(query).lower().strip()
+        rows = [("ga", g["gl_account"], g) for g in p["ga_by_account"]
+                if q in g["gl_account"] or q in g["description"].lower()]
+        rows += [("payroll", x["cost_center"], x) for x in p["payroll_by_dept"]
+                 if q in x["cost_center"].lower() or q in x["department"].lower()]
+        for kind, item_id, row in rows:
+            tot["actual"] += row["actual"]
+            tot["budget"] += row["budget"]
+            tot["n"] += 1
+            f = next((x for x in (p.get("forecast") or {}).get(kind, []) if x["id"] == item_id), None)
+            if f:
+                tot["le"] += f["ytd_actual"] + f["forecast"]
+                tot["fy"] += f["fy_budget"]
+            else:
+                tot["fy_ok"] = False
+    if not per:
+        raise ValueError(f"No product, G&A account or department matches {query!r} in any company")
+    out = {"entity": "Falcon Crest Group (all companies)", "by_company": per}
+    if tot["n"]:
+        out["group_total_costs"] = {
+            "lines_added": tot["n"], "ytd_actual": _A(tot["actual"]), "ytd_budget": _A(tot["budget"]),
+            "ytd_variance": _V(tot["budget"] - tot["actual"]),
+            "full_year_latest_estimate": _A(tot["le"]) if tot["fy_ok"] else "not available",
+            "full_year_budget": _A(tot["fy"]) if tot["fy_ok"] else "not available",
+            "full_year_vs_budget": _V(tot["fy"] - tot["le"]) if tot["fy_ok"] else "not available",
+            "note": "Sum of the matching G&A accounts and payroll departments across companies, before "
+                    "eliminations. Variance positive = under budget (favourable)."}
+    return out
+
+
 def t_item(d: Data, entity, query, **_):
     code = d.entity(entity)
     if code == "group":
-        raise ValueError("Ask about an item within one company: Dune & Date Foods, Mirage Sips or Head office")
+        return _group_item(d, query)
     p = d.pack(code)
     q = str(query).lower().strip()
     reasons = p.get("fm_reasons", {})
@@ -529,7 +571,8 @@ TOOLS = [
     {"name": "item_detail", "description": "Full detail for a product (SKU), product category, G&A account or "
      "payroll department in one company (a subsidiary or the head office): YTD vs budget, quantity, price, unit "
      "cost, effects, headcount, reason, and the full-year view (Nov-Dec forecast, latest estimate vs full-year "
-     "budget). For a group total of an account, call it for each company.",
+     "budget). With entity 'group' it returns each company's matches and, for G&A accounts and payroll departments, a "
+     "group total (YTD and full year) added up for you: quote that total, never add figures yourself.",
      "input_schema": {"type": "object", "properties": {"entity": ENT, "query": {"type": "string",
                       "description": "Name, code or category, e.g. 'basmati', 'rice', 'DDF-1001', 'legal', 'Finance'"}},
                       "required": ["entity", "query"]}},

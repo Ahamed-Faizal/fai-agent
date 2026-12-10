@@ -1,0 +1,22 @@
+[
+ {
+  "q": "What happens to full-year profit if Mirage Sips cuts 2 commercial roles?",
+  "answer": "Cutting 2 commercial roles at Mirage Sips from November would raise full-year operating profit by +AED 60k. Full-year forecast operating profit would go from AED 6.51m to AED 6.57m.\n\n- The tool's cost is AED 15082.69 per head per month, applied to the November\u2013December forecast.\n- Even after the cut, forecast full-year operating profit would be \u2212AED 4.93m against the full-year budget of AED 11.50m, so headcount alone doesn't close the gap.\n- This scenario changes only the November\u2013December forecast. It is not in the approved forecast, and YTD actuals are unchanged.\n- The tool returns no severance or other one-off costs, and no revenue effect from losing commercial capacity."
+ },
+ {
+  "q": "How much is YTD Rent expense and Full year forecast?",
+  "answer": "YTD rent is on budget in both subsidiaries. FAI has no full-year forecast for rent on its own.\n\n- **Dune & Date Foods:** Rent Expense (account 610100) is AED 1.80m YTD, against a budget of AED 1.80m.\n- **Mirage Sips:** Office Rental (account 71010) is AED 1.40m YTD, against a budget of AED 1.40m.\n- **Group G&A:** Forecast G&A for the full year is AED 14.63m, against a full-year budget of AED 13.58m. Rent is on budget YTD, so it is not behind the AED 1.05m overrun.\n- **Reasons and head office:** The Finance Manager has not supplied reasons for either rent line. FAI cannot query a head office rent account.\n\nForecasts cover only the November-December period and are not broken down by account."
+ },
+ {
+  "q": "How much is YTD rent expense?",
+  "answer": "FAI doesn't have a single group rent figure. It only returns rent by subsidiary:\n\n- **Dune & Date Foods:** Rent Expense (account 610100) is AED 1.80m YTD. That is on budget.\n- **Mirage Sips:** Office Rental (account 71010) is AED 1.40m YTD. That is also on budget.\n\nI haven't added these together, and I can't confirm whether either entity has other rent-related costs. FAI also has no rent detail for the head office, whose books Group Finance keeps. The Finance Manager hasn't supplied a reason for either account, but neither has a variance to explain."
+ },
+ {
+  "q": "What happens if we increase the sale price of rice by 15% in December 2026?",
+  "answer": "A 15% rice price rise would add AED 897k to full-year operating profit at Dune & Date Foods. That would lift the latest estimate of full-year operating profit from AED 8.57m to AED 9.47m. It would still be AED 1.14m behind the full-year budget operating profit of AED 10.61m.\n\n- The tool applies the increase to the whole November-December forecast. It can't isolate December. The AED 897k therefore assumes the higher price from 1 November. FAI doesn't have a December-only figure.\n- It covers Basmati Rice Extra Long 5kg and Sella Rice 10kg. Their November-December forecast revenue is AED 5.98m before the change, and the change adds AED 897k.\n- Forecast cost of goods sold doesn't change (+AED 0k). The scenario assumes no volume loss.\n- This scenario is not in the approved forecast."
+ },
+ {
+  "q": "Full year forecasted revenue for the Group?",
+  "answer": "Forecast revenue for the Group's full year is AED 201.76m. This is the latest estimate: YTD October actuals plus the November\u2013December forecast.\n\n- Full-year budget revenue is AED 201.33m, so forecast revenue is AED 433k (0.2%) ahead of budget.\n- Revenue is roughly on plan, but profit is not. Forecast operating profit is AED 9.21m against a budget of AED 16.35m, which is AED 7.14m behind.\n- Forecast cost of goods sold is AED 133.09m against a budget of AED 127.61m."
+ }
+]

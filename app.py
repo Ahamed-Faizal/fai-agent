@@ -210,6 +210,7 @@ def sidebar():
     with st.sidebar:
         st.markdown("## 📊 FAI · Finance AI")
         st.caption("Month-end MIS, BRM and consolidation agent. **Synthetic demo data – fictional companies.**")
+        st.caption(f"Build `{P.BUILD}`")
         st.radio("Go to", PAGES, key="page")
         st.divider()
         st.markdown("**Commentary writer**")
@@ -940,7 +941,7 @@ def page_log():
         ev += [{**e, "entity": ent_name(c)} for e in p["audit_log"]]
     if ev:
         st.dataframe(pd.DataFrame(ev).sort_values("at"), hide_index=True)
-    dump = {"packs": s["packs"], "reviews": s["reviews"], "emails": s["emails"], "claude_calls": s["llm_calls"],
+    dump = {"build": P.BUILD, "packs": s["packs"], "reviews": s["reviews"], "emails": s["emails"], "claude_calls": s["llm_calls"],
             "events": s["events"], "consolidation": s["cons"], "group_commentary": s["group"],
             "ask_fai": [{k: v for k, v in h.items() if k != "calls"} for h in s["ask"]]}
     st.download_button("Download full log (JSON)", json.dumps(dump, indent=1, default=str),

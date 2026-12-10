@@ -25,6 +25,21 @@ import fai_sub_prompt as sp
 import fai_workflow as wf
 
 ROOT = Path(__file__).resolve().parent
+
+
+def _git_head() -> str:
+    """Commit the running code was loaded from. Set once, when this module is imported, so a hosted app that
+    pulled new code without restarting still shows the old commit (live run 10 Dec: stale modules)."""
+    try:
+        import subprocess
+        out = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True,
+                             text=True, timeout=3)
+        return out.stdout.strip() or "unknown"
+    except Exception:  # noqa: BLE001 - no git on the host is fine
+        return "unknown"
+
+
+BUILD = _git_head()
 DATA = ROOT.parent / "data"
 MAPPING_FILE = DATA / "FCG_1000_Group_GL_Mapping.xlsx"
 PERIOD = "YTD Oct-2026 (P10)"

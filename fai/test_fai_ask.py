@@ -179,6 +179,24 @@ def _():
     assert any(e["rule"] == "vague_forecast" for e in bad["errors"])
 
 
+@case("Live run 10 Dec (log 6): group rent gives each company and a total added up in code", "Challenging")
+def _():
+    r = A.run_tool(D, "item_detail", {"entity": "group", "query": "rent"})["result"]
+    assert [x["entity"] for x in r["by_company"]] == ["Dune & Date Foods LLC", "Mirage Sips FZE",
+                                                      "Falcon Crest Group (head office)"]
+    t = r["group_total_costs"]
+    assert t["lines_added"] == 3 and t["ytd_actual"] == "AED 3.65m" and t["full_year_latest_estimate"] == "AED 4.38m"
+    assert not A.run_tool(D, "item_detail", {"entity": "group", "query": "unicorn"})["ok"]
+
+
+@case("Live run 10 Dec (log 6): the five withheld answers pass the forecast wording rule now", "Challenging")
+def _():
+    log = Path(__file__).resolve().parent / "testdata" / "ask_answers_log6.json"
+    for a in json.loads(log.read_text()):
+        errs = A.check_answer(a["answer"], [])["errors"]
+        assert not any(e["rule"] == "vague_forecast" for e in errs), (a["q"], errs)
+
+
 if __name__ == "__main__":
     w = max(len(r[1]) for r in results)
     for kind, name, status, detail in results:
