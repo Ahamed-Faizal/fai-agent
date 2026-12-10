@@ -591,6 +591,67 @@ def actions_slide(d: Deck, kicker, title, decisions):
 
 
 # ====================================================================== subsidiary deck
+
+# ---------------------------------------------------------------- Arabic executive summary (right to left)
+AR_FONT = "Arial"   # ships with Office on Windows and Mac and has Arabic glyphs
+
+
+def _rtl_para(p, txt, size, bold=False, color=INK):
+    from pptx.oxml.ns import qn
+    pPr = p._p.get_or_add_pPr()
+    pPr.set("rtl", "1")
+    pPr.set("algn", "r")
+    r = p.add_run()
+    r.text = txt
+    r.font.name = AR_FONT
+    r.font.size = Pt(size)
+    r.font.bold = bold
+    r.font.color.rgb = color
+    rPr = r._r.get_or_add_rPr()
+    rPr.set("lang", "ar-AE")
+    rPr.append(rPr.makeelement(qn("a:cs"), {"typeface": AR_FONT}))
+    return r
+
+
+def arabic_slide(d, com: dict, label: str):
+    """Executive summary in Arabic, translated by FAI from the approved English (numbers checked by code)."""
+    ar = com.get("executive_summary_ar")
+    if not ar:
+        return
+    import fai_arabic
+    from pptx.oxml.ns import qn
+    s = d.slide(f"Executive summary in Arabic | {label}", "",
+                notes="Arabic executive summary for the owners and board. " + fai_arabic.NOTE_EN)
+    for shp in list(s.shapes):           # the standard title box stays empty on this slide
+        if shp.name == "Title":
+            shp._element.getparent().remove(shp._element)
+    tb = s.shapes.add_textbox(Inches(0.5), Inches(0.6), Inches(12.33), Inches(0.6))
+    tb.name = "Title (Arabic)"
+    tb.text_frame.word_wrap = True
+    _rtl_para(tb.text_frame.paragraphs[0], "الملخص التنفيذي", 28, bold=True, color=NAVY)
+    d.box(s, Inches(0.5), Inches(1.4), Inches(12.33), Inches(1.15), fill=LIGHT, name="Headline box (Arabic)")
+    hb = s.shapes.add_textbox(Inches(0.7), Inches(1.5), Inches(11.93), Inches(0.95))
+    hb.name = "Headline (Arabic)"
+    hb.text_frame.word_wrap = True
+    hb.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+    _rtl_para(hb.text_frame.paragraphs[0], ar["headline"], 20, bold=True, color=NAVY)
+    kb = s.shapes.add_textbox(Inches(0.5), Inches(2.8), Inches(12.33), Inches(3.9))
+    kb.name = "Key messages (Arabic)"
+    tf = kb.text_frame
+    tf.word_wrap = True
+    for i, m in enumerate(ar["key_messages"]):
+        p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
+        pPr = p._p.get_or_add_pPr()
+        pPr.set("marL", str(Emu(Inches(0.3))))   # start side: the right, in a right-to-left paragraph
+        pPr.set("indent", str(-Emu(Inches(0.25))))
+        pPr.append(pPr.makeelement(qn("a:buChar"), {"char": "•"}))
+        p.space_after = Pt(12)
+        _rtl_para(p, m, 17)
+    nb = s.shapes.add_textbox(Inches(0.5), Inches(6.62), Inches(12.33), Inches(0.35))
+    nb.name = "Translation note (Arabic)"
+    nb.text_frame.word_wrap = True
+    _rtl_para(nb.text_frame.paragraphs[0], fai_arabic.NOTE_AR, 11, color=GREY)
+
 def sub_deck(pkg: dict, com: dict, out: Path):
     h, p, fc = pkg["header"], pkg["pnl_summary"], pkg.get("forecast")
     name = h["company_name"]
@@ -666,6 +727,7 @@ def sub_deck(pkg: dict, com: dict, out: Path):
                size=13, align=PP_ALIGN.RIGHT)
 
     # 3 actions
+    arabic_slide(d, com, short)
     import fai_decisions as dec
     decisions = dec.merge(dec.sub_candidates(pkg), com.get("actions", []))
     if decisions:
@@ -967,6 +1029,7 @@ def group_deck(cons: dict, com: dict, rev1: dict, out: Path):
             ("Budget", [x["operating_result"]["budget"] / 1e6 for x in cons["contribution"]])], [NAVY, BUD],
            fmt="#,##0.00", name="Entity operating profit")
 
+    arabic_slide(d, com, "Group")
     import fai_decisions as dec
     decisions = dec.merge(dec.group_candidates(cons), com.get("actions", []))
     if decisions:

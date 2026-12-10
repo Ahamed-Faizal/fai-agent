@@ -17,6 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import fai_arabic
 from jinja2 import Environment
 
 # presentation sign: revenue/GP/operating profit +, costs -
@@ -143,6 +144,14 @@ TEMPLATE = r"""<!DOCTYPE html>
  section.sec { break-inside: avoid; page-break-inside: avoid; padding-top: 2px; }
 [[BS_CSS]] .pass { color: #1E6B48; font-weight: 700; } .fail { color: #A3271B; font-weight: 700; }
  footer { margin-top: 14px; border-top: 1px solid #d5dae3; padding-top: 4px; font-size: 7.5pt; color: #7a8292; }
+ /* Arabic executive summary (right to left) */
+ section.ar { direction: rtl; text-align: right; font-family: "Noto Naskh Arabic", "Noto Sans Arabic", Arial, "DejaVu Sans", sans-serif; }
+ section.ar .kicker, section.ar .ltr { direction: ltr; text-align: left; font-family: Arial, Helvetica, sans-serif; }
+ section.ar h2.ar-title { font-size: 16pt; }
+ section.ar .headline { font-size: 14pt; line-height: 1.7; }
+ section.ar ul { margin: 4px 18px 6px 0; padding: 0; }
+ section.ar li { font-size: 12pt; line-height: 1.8; margin: 4px 0; }
+ section.ar .note { font-size: 9pt; }
 </style></head><body><div class="page">
 <div class="banner">Synthetic demo data – fictional company · FAI Sub. Agent: numbers calculated by code, commentary checked against the data</div>
 <header>
@@ -174,6 +183,13 @@ TEMPLATE = r"""<!DOCTYPE html>
 {% for a in decisions %}<tr><td>{{ loop.index }}</td><td class="l">{{ a.action }}</td><td class="l">{{ a.source }}</td><td class="l">{{ a.impact }}</td><td class="l">{{ a.in_forecast }}</td><td class="l">{{ a.owner }}</td></tr>{% endfor %}</table>
 {% endif %}
 
+{% if c.executive_summary_ar %}
+</section><section class="sec ar" dir="rtl" lang="ar"><div class="kicker">1A · Executive summary in Arabic</div>
+<h2 class="ar-title">الملخص التنفيذي</h2>
+<div class="headline">{{ c.executive_summary_ar.headline }}</div>
+<ul>{% for m in c.executive_summary_ar.key_messages %}<li>{{ m }}</li>{% endfor %}</ul>
+<p class="note">{{ note_ar }}</p><p class="note ltr">{{ note_en }}</p>
+{% endif %}
 {% if ol %}
 </section><section class="sec"><div class="kicker">2 · Full-year outlook ({{ ol.horizon }} forecast)</div>
 <h2>{{ c.outlook.title }}</h2>
@@ -452,6 +468,7 @@ def build(res: dict, com: dict, check: dict, backtest: dict | None = None) -> st
     env = Environment(autoescape=True)
     env.globals["tag"] = tag
     return env.from_string(TEMPLATE).render(
+        note_ar=fai_arabic.NOTE_AR, note_en=fai_arabic.NOTE_EN,
         h=h, c=com, check=check, period_label=period_label, status_label=status_label,
         pnl_rows=pnl_rows, gm=p["gp_margin_pct"], cat_rows=cat_rows, rev_tot=rev_tot, gp_rows=gp_rows,
         ga_rows=ga_rows, ga_tot=ga_tot, pay_rows=pay_rows, pay_tot=pay_tot, drv={"revenue": res["drivers"]["revenue_by_sku"], "gross_profit": res["drivers"]["gross_profit_by_sku"]},

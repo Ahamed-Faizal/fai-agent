@@ -10,6 +10,7 @@ import json
 import sys
 from pathlib import Path
 
+import fai_arabic
 from jinja2 import Environment
 
 import fai_commentary_check as chk
@@ -72,6 +73,14 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
  ul { margin: 4px 0 6px 16px; padding: 0; }
 [[BS_CSS]]
  footer { margin-top: 26px; border-top: 1px solid #d5dae3; padding-top: 6px; font-size: 8pt; color: #7a8292; }
+ /* Arabic executive summary (right to left) */
+ section.ar { direction: rtl; text-align: right; font-family: "Noto Naskh Arabic", "Noto Sans Arabic", Arial, "DejaVu Sans", sans-serif; }
+ section.ar .kicker, section.ar .ltr { direction: ltr; text-align: left; font-family: Arial, Helvetica, sans-serif; }
+ section.ar h2.ar-title { font-size: 16pt; }
+ section.ar .headline { font-size: 14pt; line-height: 1.7; }
+ section.ar ul { margin: 4px 18px 6px 0; padding: 0; }
+ section.ar li { font-size: 12pt; line-height: 1.8; margin: 4px 0; }
+ section.ar .note { font-size: 9pt; }
 </style></head><body><div class="page">
 <div class="banner">Synthetic demo data – fictional companies. Prepared by FAI Grp. Agent from Finance Manager-approved subsidiary packages; figures calculated by code, commentary drafted by AI and checked against the data.</div>
 <header class="cover">
@@ -102,6 +111,13 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 {% endif %}
 <p class="note">Group materiality: variances above 5% and above AED 75k (subsidiaries: 5% and AED 50k).</p>
 
+{% if c.executive_summary_ar %}
+</section><section class="sec ar" dir="rtl" lang="ar"><h2 class="ltr">1A. Executive summary in Arabic</h2>
+<h2 class="ar-title">الملخص التنفيذي</h2>
+<div class="headline">{{ c.executive_summary_ar.headline }}</div>
+<ul>{% for m in c.executive_summary_ar.key_messages %}<li>{{ m }}</li>{% endfor %}</ul>
+<p class="note">{{ note_ar }}</p><p class="note ltr">{{ note_en }}</p>
+{% endif %}
 </section><section class="sec"><h2>2. Profit and loss</h2>
 <div class="headline" style="font-size:12pt">{{ c.titles.pnl }}</div>
 <table>
@@ -356,6 +372,7 @@ def build(cons, com, rev1, emails, gcheck):
     import fai_decisions as dec
     decisions = dec.merge(dec.group_candidates(cons), com.get("actions", []))
     return Environment(autoescape=True).from_string(TEMPLATE).render(
+        note_ar=fai_arabic.NOTE_AR, note_en=fai_arabic.NOTE_EN,
         h=h, c=com, codes=codes, names=names, period_label=period_label, pnl_rows=pnl_rows, ent_gm=ent_gm,
         gm=P["gp_margin_pct"], contrib=contrib, op_wf=op_wf, cat_rows=cat_rows, drivers=drivers, texts=texts,
         ga_rows=ga_rows, ga_tot=ga_tot, pay_rows=pay_rows, pay_tot=pay_tot, elims=cons["elimination_entries"],

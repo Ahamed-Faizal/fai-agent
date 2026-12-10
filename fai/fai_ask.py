@@ -13,6 +13,7 @@ import json
 import re
 import time
 
+import fai_arabic
 import fai_commentary_check as chk
 import fai_llm as llm
 from fai_format import aed, amt
@@ -47,7 +48,8 @@ How you work:
 - Earlier answers in this conversation were built from tool results and passed FAI's number check; trust them.
   Never tell the user an earlier answer was made up. Call a tool again only if you need a figure you do not have.
 - If the question is not about these results, say briefly that Ask FAI only answers questions on the reported
-  numbers."""
+  numbers.
+""" + fai_arabic.ASK_RULE
 
 
 def _A(x):
@@ -925,13 +927,21 @@ def run_tool(d: Data, name: str, args: dict) -> dict:
 
 
 # ------------------------------------------------------------------ answer check
+# Arabic answers: "4.71 مليون درهم", "158 ألف درهم", "250 درهم", and "%18.8" where right-to-left typing puts % first
+AR_M_RE = re.compile(r"(?<![\d.,])([\d,]+(?:\.\d+)?)\s?مليون")
+AR_K_RE = re.compile(r"(?<![\d.,])([\d,]+(?:\.\d+)?)\s?(?:ألف|آلاف)")
+AR_AED_RE = re.compile(r"(?<![\d.,])([\d,]+(?:\.\d+)?)\s?درهم")
+AR_PCT_RE = re.compile(r"%\s?(\d+(?:\.\d+)?)(?![\d.])")
 def check_answer(text: str, tool_results: list, said_by_user: list | None = None) -> dict:
     """said_by_user: the question and earlier verified answers; a target the CFO typed ("20% margin") is
     theirs to quote back."""
     allowed = chk.allowed_numbers({"tool_results": tool_results, "conversation": said_by_user or []})
     errors, n = [], 0
+    if fai_arabic.ARABIC_INDIC.search(text):
+        errors.append({"rule": "digits", "where": "answer", "detail": "use Western digits 0-9 only"})
     for rx, unit, tol in ((chk.M_RE, "m", 0.0051), (chk.K_RE, "k", 0.51), (chk.AED_RE, "aed", 0.0051),
-                          (chk.PCT_RE, "pct", 0.051)):
+                          (chk.PCT_RE, "pct", 0.051), (AR_M_RE, "m", 0.0051), (AR_K_RE, "k", 0.51),
+                          (AR_AED_RE, "aed", 0.0051), (AR_PCT_RE, "pct", 0.051)):
         for mt in rx.finditer(text):
             n += 1
             if not chk._in(chk._num(mt.group(1)), allowed[unit], tol):

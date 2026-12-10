@@ -375,13 +375,40 @@ def _versions(code, version, data_version):
     return (max(version, prev + 1) if prev else version), (data_version or version)
 
 
-def _commentary_job(code, prep, client, model, effort, data_version):
-    """Claude call only (no Streamlit calls), so several companies can run at the same time in threads."""
+def _arabic_job(code, commentary, client, model):
+    """Arabic executive summary, translated from the checked English (no Streamlit calls: runs in threads too)."""
     try:
-        return P.sub_commentary(prep, client=client, model=model, effort=effort,
-                                demo=None if client else P.demo_commentary(code, data_version)), None
+        return P.arabic_summary(commentary, client=client, model=model,
+                                demo=None if client else P.demo_summary_ar(code))
+    except Exception as e:  # noqa: BLE001 - the pack goes ahead in English
+        return {"status": "failed", "summary_ar": None, "calls": [], "check": {"errors": [
+            {"rule": "api_error", "where": "call", "detail": str(e)}]}}
+
+
+def _attach_arabic(label, out, ar):
+    """Main thread: keep the Arabic summary only if its numbers matched the English."""
+    record_calls(f"{label} Arabic summary", ar)
+    if ar["status"] == "PASS":
+        out["commentary"]["executive_summary_ar"] = ar["summary_ar"]
+        log("arabic_summary", "FAI", f"{label}: Arabic executive summary added "
+            f"({ar['check'].get('numbers_checked', 0)} numbers matched the English)")
+    else:
+        out["commentary"].pop("executive_summary_ar", None)
+        log("arabic_skipped", "FAI", f"{label}: Arabic summary left out – "
+            + "; ".join(e["detail"] for e in ar["check"].get("errors", [])[:2]))
+
+
+def _commentary_job(code, prep, client, model, effort, data_version):
+    """Claude calls only (no Streamlit calls), so several companies can run at the same time in threads:
+    the English commentary, then (if it passed) its Arabic executive summary."""
+    try:
+        out = P.sub_commentary(prep, client=client, model=model, effort=effort,
+                               demo=None if client else P.demo_commentary(code, data_version))
     except Exception as e:  # noqa: BLE001 - API or network error, reported on the main thread
         return None, e
+    if out["status"] == "PASS":
+        out["arabic"] = _arabic_job(code, out["commentary"], client, model)
+    return out, None
 
 
 def _finish_sub(code, prep, out, err, box):
@@ -398,6 +425,8 @@ def _finish_sub(code, prep, out, err, box):
         box.update(label=f"{ent_name(code)}: commentary failed the guardrail check – needs a person", state="error")
         log("commentary_needs_person", "FAI Sub. Agent", f"{ent_name(code)}: {len(out['check']['errors'])} issues")
         return False
+    _attach_arabic(ent_name(code), out, out.pop("arabic", None)
+                   or _arabic_job(code, out["commentary"], live_client(), secret("FAI_MODEL", llm.DEFAULT_MODEL)))
     _submit_pack(code, prep, out)
     st.write("Building the MIS report and BRM deck"
              + (f" and emailing the Finance Manager ({st.session_state.mail_to})…" if email_on() else "…"))
@@ -574,6 +603,8 @@ def page_sub():
                             f"{len(out['check']['errors'])} flagged item(s) back to Claude")
                         prep["commentary_result"] = res
                         if res["status"] == "PASS":
+                            _attach_arabic(ent_name(code), res, _arabic_job(code, res["commentary"], client,
+                                                                           secret("FAI_MODEL", llm.DEFAULT_MODEL)))
                             _submit_pack(code, prep, res)
                             _hand_to_fm(code)
                         st.rerun()
@@ -879,6 +910,8 @@ def _consolidate(box):
             st.caption("The demo commentary only matches the clean, resubmitted demo data. Switch to "
                        "Live Claude or resolve the discrepancies first.")
         return False
+    st.write("Translating the executive summary into Arabic…")
+    _attach_arabic("Group", out, _arabic_job(None, out["commentary"], client, secret("FAI_MODEL", llm.DEFAULT_MODEL)))
     s["group"] = out
     log("consolidated", "FAI Grp. Agent", "group pack ready")
     st.write("Building the group MIS report and Group BRM deck…")
@@ -1029,6 +1062,8 @@ def page_cons():
                 record_calls("Group commentary (fix requested)", res)
                 log("fix_requested", P.GROUP["fm"], "group commentary sent back to Claude")
                 if res["status"] == "PASS":
+                    _attach_arabic("Group", res, _arabic_job(None, res["commentary"], client,
+                                                             secret("FAI_MODEL", llm.DEFAULT_MODEL)))
                     s["group"], s["group_draft"] = res, None
                     log("consolidated", "FAI Grp. Agent", "group pack ready")
                 else:
@@ -1068,11 +1103,37 @@ def page_cons():
         downloads(s["group_files"], "group")
 
 
+def rtl_markdown(text):
+    """Arabic questions and answers read right to left; everything else as normal markdown."""
+    import fai_arabic
+    if len(fai_arabic.ARABIC_LETTER.findall(text)) > len(text) * 0.2:
+        import html
+        import re as _re
+        body = html.escape(text.replace("\\$", "$")).replace("**", "")
+        lines = [ln.strip() for ln in body.splitlines()]
+        out, items = [], []
+        for ln in lines + [""]:
+            if _re.match(r"^[-*•]\s+", ln):
+                items.append(_re.sub(r"^[-*•]\s+", "", ln))
+                continue
+            if items:
+                out.append("<ul style='margin:4px 18px 4px 0;padding:0'>" + "".join(f"<li>{i}</li>" for i in items)
+                           + "</ul>")
+                items = []
+            if ln:
+                out.append(f"<p style='margin:0 0 6px'>{ln}</p>")
+        st.markdown("<div dir='rtl' lang='ar' style='text-align:right;line-height:1.8'>" + "".join(out) + "</div>",
+                    unsafe_allow_html=True)
+    else:
+        st.markdown(text)
+
+
 SUGGESTED_GROUP = ["Why is group operating profit behind budget?",
                    "Which subsidiary is driving the shortfall, and why?",
                    "What if rice costs rise another 10% in November and December?",
                    "What happens to full-year profit if Mirage Sips cuts 2 Commercial roles from December?",
-                   "Which customers owe us the most, and how much is over 90 days?"]
+                   "Which customers owe us the most, and how much is over 90 days?",
+                   "لماذا الربح التشغيلي للمجموعة أقل من الموازنة؟"]
 SUGGESTED_SUB = ["Why is Dune & Date Foods operating profit behind budget?",
                  "What if rice costs rise another 10% in November and December?",
                  "Is the Karak Chai launch paying off at Mirage Sips?",
@@ -1117,10 +1178,10 @@ def page_ask():
         return
     for h in s["ask"]:
         with st.chat_message("user"):
-            st.write(h["q"])
+            rtl_markdown(h["q"])
         with st.chat_message("assistant"):
             if h["status"] == "PASS":
-                st.markdown(h["answer"].replace("$", "\\$"))
+                rtl_markdown(h["answer"].replace("$", "\\$"))
                 secs = sum(c["seconds"] for c in h["calls"])
                 cost = sum(c.get("cost_usd") or 0 for c in h["calls"])
                 st.caption(f"✓ {h['check']['numbers_checked']} numbers traced to FAI data · {len(h['steps'])} tool "

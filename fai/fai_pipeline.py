@@ -84,6 +84,19 @@ def demo_commentary(code: int | None, version: int = 1) -> dict:
     return json.loads((ROOT / "commentary" / name).read_text())
 
 
+def demo_summary_ar(code: int | None) -> dict | None:
+    """Pre-written Arabic executive summary for demo mode (checked against the demo English like a live one)."""
+    name = (GROUP["demo_commentary"] if code is None else ENTITIES[code]["versions"][1]["demo_commentary"])
+    f = ROOT / "commentary" / name.replace(".commentary.json", ".summary_ar.json")
+    return json.loads(f.read_text()) if f.exists() else None
+
+
+def arabic_summary(commentary: dict, client=None, model: str = llm.DEFAULT_MODEL, demo: dict | None = None) -> dict:
+    """Arabic translation of the checked English executive summary; numbers must match the English exactly."""
+    import fai_arabic
+    return fai_arabic.translate(client, commentary["executive_summary"], model=model, demo=demo)
+
+
 def _known_ids(extract) -> set:
     d = eng.load_extract(extract)
     return (set(d["REV_COGS_SKU"].SKU_CODE) | set(d["GA_EXP_NATURE"].GL_ACCOUNT.astype(str))
