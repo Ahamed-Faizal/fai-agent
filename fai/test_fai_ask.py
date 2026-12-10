@@ -225,6 +225,23 @@ def _():
         assert any(e["rule"] == "vague_forecast" for e in A.check_answer(bad, [{"x": "AED 9.21m AED 1.09m AED 6.51m"}])["errors"]), bad
 
 
+@case("Scenarios start from a chosen month: a December price rise is worth about half of Nov-Dec", "Challenging")
+def _():
+    base = {"entity": "Dune & Date Foods", "changes": [{"target": "rice", "lever": "price", "pct": 15}]}
+    nd = A.run_tool(D, "what_if", base)["result"]
+    dec = A.run_tool(D, "what_if", {**base, "start_month": "December 2026"})["result"]
+    assert nd["operating_profit_change_total"] == "+AED 897k" and nd["changes"][0]["months"] == "November-December"
+    assert dec["operating_profit_change_total"] == "+AED 455k" and dec["changes"][0]["months"] == "December"
+    hc = A.run_tool(D, "what_if", {"entity": "Mirage Sips", "start_month": "Dec",
+                                   "headcount_changes": [{"department": "Commercial", "change": -2}]})["result"]
+    assert hc["changes"][0]["months_counted"] == 1 and hc["operating_profit_change_total"] == "+AED 30k"
+    gs = A.run_tool(D, "goal_seek", {"entity": "Dune & Date Foods", "metric": "operating_profit", "target": "budget",
+                                     "start_month": "12"})["result"]
+    assert gs["months"] == "December" and "one month" in gs["options"]["price"]["realism"]
+    for bad in ("January 2027", "October"):
+        assert not A.run_tool(D, "what_if", {**base, "start_month": bad})["ok"]
+
+
 if __name__ == "__main__":
     w = max(len(r[1]) for r in results)
     for kind, name, status, detail in results:

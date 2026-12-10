@@ -990,7 +990,7 @@ def page_cons():
 SUGGESTED_GROUP = ["Why is group operating profit behind budget?",
                    "Which subsidiary is driving the shortfall, and why?",
                    "What if rice costs rise another 10% in November and December?",
-                   "What happens to full-year profit if Mirage Sips cuts 2 Commercial roles?",
+                   "What happens to full-year profit if Mirage Sips cuts 2 Commercial roles from December?",
                    "Which customers owe us the most, and how much is over 90 days?"]
 SUGGESTED_SUB = ["Why is Dune & Date Foods operating profit behind budget?",
                  "What if rice costs rise another 10% in November and December?",

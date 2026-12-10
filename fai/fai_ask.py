@@ -10,6 +10,7 @@ that fails the check gets one rewrite; if it still fails, it is withheld.
 from __future__ import annotations
 
 import json
+import re
 import time
 
 import fai_commentary_check as chk
@@ -30,9 +31,10 @@ A CFO or Finance Manager asks about the year-to-date (YTD) results, the balance 
 How you work:
 - Get every figure from the tools. Never calculate, add, subtract, convert or estimate a number yourself; if you
   need a figure the tools do not return, say that FAI does not have it.
-- For "what if" questions call what_if; it re-runs the Nov-Dec forecast in code. For "how do we reach / what
-  would it take" questions (a target margin, budget, a profit figure) call goal_seek. Say that scenarios change
-  only the November-December forecast and are not in the approved forecast. Give both options (price and
+- For "what if" questions call what_if; it re-runs the forecast months in code. If the user names a start month
+  ("from December"), pass it as start_month; otherwise the change starts on 1 November. For "how do we reach / what
+  would it take" questions (a target margin, budget, a profit figure) call goal_seek. Say which months the scenario
+  covers (as the tool's "months" field gives them) and that it is not in the approved forecast. Give both options (price and
   cost) when the tool returns both, and say plainly when a change is unrealistic.
 - Reasons ("why") come only from the Finance Manager's reasons in the tool results. If there is none, say the
   reason has not been confirmed by the Finance Manager.
@@ -370,8 +372,40 @@ def _match_skus(rows, target):
     return hit or [r for r in rows if t in r["category"].lower()]
 
 
-def t_what_if(d: Data, entity, changes=None, headcount_changes=None, **_):
-    """Re-run Nov-Dec in code with % changes to price / unit cost / volume, and headcount changes."""
+MONTH_NAMES = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+
+
+def _start(f: dict, start_month=None) -> tuple[list[int], str]:
+    """Forecast months a scenario covers, from start_month to the year end (live run 10 Dec: 'from December').
+    Returns ([11, 12], 'November-December') etc."""
+    fm = [MONTH_NAMES.index(m.lower()[:3]) + 1 for m in f["forecast_months"]]
+    if start_month in (None, "", 0):
+        n = fm[0]
+    else:
+        t = str(start_month).lower().strip()
+        if re.search(r"20(2[7-9]|[3-9]\d)", t):
+            raise ValueError("The forecast runs to December 2026 only; scenarios can start in "
+                             + " or ".join(m for m in f["forecast_months"]) + " 2026")
+        hit = [i + 1 for i, m in enumerate(MONTH_NAMES) if m in t]
+        num = re.fullmatch(r"(?:20\d\d[-/])?(\d{1,2})", t)
+        n = hit[0] if hit else int(num.group(1)) if num else None
+        if n not in fm:
+            raise ValueError(f"start_month must be one of the forecast months: {', '.join(f['forecast_months'])} "
+                             "2026 (YTD actuals cannot change)")
+    months = [m for m in fm if m >= n]
+    full = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+            "November", "December"]
+    label = full[months[0] - 1] + ("" if len(months) == 1 else "-" + full[months[-1] - 1])
+    return months, label
+
+
+def _sum_months(row: dict, months: list[int], key: str) -> float:
+    return sum(v[key] for k, v in row["by_month"].items() if int(k) in months)
+
+
+def t_what_if(d: Data, entity, changes=None, headcount_changes=None, start_month=None, **_):
+    """Re-run the forecast months in code from start_month with % changes to price / unit cost / volume,
+    and headcount changes."""
     code = d.entity(entity)
     if code == "hq":
         raise ValueError("Scenarios work on the subsidiaries' products and headcount, not the head office")
@@ -381,6 +415,7 @@ def t_what_if(d: Data, entity, changes=None, headcount_changes=None, **_):
         raise ValueError("Give at least one change")
     total, detail = 0.0, []
     base_le = 0.0
+    months, label = _start(d.pack(codes[0])["forecast"], start_month)
     for c in codes:
         p = d.pack(c)
         f = p["forecast"]
@@ -394,16 +429,16 @@ def t_what_if(d: Data, entity, changes=None, headcount_changes=None, **_):
                 if code == "group":
                     continue
                 raise ValueError(f"No product or category matches {ch.get('target')!r} in {d.entities[c]['short']}")
-            rev = sum(r["forecast"]["revenue"] for r in rows)
-            cogs = sum(r["forecast"]["cogs"] for r in rows)
+            rev = sum(_sum_months(r, months, "revenue") for r in rows)
+            cogs = sum(_sum_months(r, months, "cogs") for r in rows)
             d_rev = rev * pct if lever in ("price", "volume") else 0.0
             d_cogs = cogs * pct if lever in ("unit_cost", "volume") else 0.0
             d_op = d_rev - d_cogs
             total += d_op
             detail.append({"entity": d.entities[c]["short"], "change": f"{lever.replace('_', ' ')} {ch.get('pct'):+g}%",
-                           "items": [r["item"] for r in rows],
-                           "nov_dec_revenue_before": _A(rev), "nov_dec_revenue_change": _V(d_rev),
-                           "nov_dec_cost_of_goods_change": _V(d_cogs), "operating_profit_change": _V(d_op)})
+                           "items": [r["item"] for r in rows], "months": label,
+                           "forecast_revenue_in_those_months_before": _A(rev), "revenue_change": _V(d_rev),
+                           "cost_of_goods_change": _V(d_cogs), "operating_profit_change": _V(d_op)})
         for hc in headcount_changes:
             q = str(hc.get("department", "")).lower()
             rows = [r for r in f["payroll"] if q and (q in r["item"].lower() or q == r["id"].lower())]
@@ -412,12 +447,14 @@ def t_what_if(d: Data, entity, changes=None, headcount_changes=None, **_):
                     continue
                 raise ValueError(f"No department matches {hc.get('department')!r} in {d.entities[c]['short']}")
             r = rows[0]
-            months = [m for m in r["by_month"].values() if m["headcount"]]
-            per_head = sum(m["cost"] / m["headcount"] for m in months) / len(months)
+            staffed = [m for m in r["by_month"].values() if m["headcount"]]
+            per_head = sum(m["cost"] / m["headcount"] for m in staffed) / len(staffed)
             n = float(hc.get("change", 0))
-            d_op = -per_head * n * len(r["by_month"])
+            d_op = -per_head * n * len(months)
             total += d_op
-            detail.append({"entity": d.entities[c]["short"], "change": f"{r['item']} headcount {n:+g} from November",
+            detail.append({"entity": d.entities[c]["short"],
+                           "change": f"{r['item']} headcount {n:+g} from {label.split('-')[0]}",
+                           "months": label, "months_counted": len(months),
                            "cost_per_head_month": f"AED {per_head:.2f}", "operating_profit_change": _V(d_op)})
     if not detail:
         raise ValueError("Nothing in the data matches those changes")
@@ -426,15 +463,16 @@ def t_what_if(d: Data, entity, changes=None, headcount_changes=None, **_):
         base_le += d.hq["forecast"]["pnl"]["operating_result"]["latest_estimate"]
         budget += d.hq["forecast"]["pnl"]["operating_result"]["fy_budget"]
     return {"scope": "Falcon Crest Group" if code == "group" else d.entities[code]["name"],
-            "applies_to": "November-December forecast only; YTD actuals unchanged; not part of the approved forecast",
+            "applies_to": f"{label} 2026 forecast only (from 1 {label.split('-')[0]}); YTD actuals and earlier "
+                          "forecast months unchanged; not part of the approved forecast",
             "changes": detail, "operating_profit_change_total": _V(total),
             "operating_profit_latest_estimate_before": _A(base_le),
             "operating_profit_latest_estimate_after": _A(base_le + total),
             "full_year_budget": _A(budget), "after_vs_budget": _V(base_le + total - budget)}
 
 
-def _realism(x: float, lever: str) -> str:
-    """Plain label for a % change needed within two months."""
+def _realism(x: float, lever: str, n_months: int = 2) -> str:
+    """Plain label for a % change needed within the scenario months."""
     if lever == "unit_cost" and x <= -1:
         return "impossible (cost would fall below zero)"
     a = abs(x)
@@ -442,15 +480,19 @@ def _realism(x: float, lever: str) -> str:
         return "modest (5% or less)"
     if a <= 0.15:
         return "large (5-15%)"
-    return "unrealistic in two months (over 15%)"
+    return f"unrealistic in {'one month' if n_months == 1 else f'{n_months} months'} (over 15%)"
 
 
-def t_goal_seek(d: Data, entity, metric, target, items="all", **_):
+def t_goal_seek(d: Data, entity, metric, target, items="all", start_month=None, **_):
     """Work back from a target, in code: the price or unit cost change needed on the chosen products."""
     code = d.entity(entity)
     if code == "hq":
         raise ValueError("Goal seek works on the subsidiaries' products, not the head office")
     codes = list(d.entities) if code == "group" else [code]
+    months, label = _start(d.pack(codes[0])["forecast"], start_month)
+    nm = len(months)
+    rev_of = lambda r: _sum_months(r, months, "revenue")  # noqa: E731
+    cogs_of = lambda r: _sum_months(r, months, "cogs")  # noqa: E731
     rows, ytd = [], []
     for c in codes:
         rows += _match_skus(d.pack(c)["forecast"]["sku"], items)
@@ -464,11 +506,13 @@ def t_goal_seek(d: Data, entity, metric, target, items="all", **_):
         fy += d.hq["forecast"]["pnl"]["operating_result"]["fy_budget"]
     out = {"entity": "Falcon Crest Group" if code == "group" else d.entities[code]["name"],
            "items": [r["item"] for r in rows],
-           "applies_to": "November-December forecast, as a change from 1 November; not part of the approved forecast"}
+           "months": label,
+           "applies_to": f"{label} 2026 forecast, as a change from 1 {label.split('-')[0]}; not part of the "
+                         "approved forecast"}
 
     def _per_unit(r):
-        q = r["forecast"]["qty"] or 1
-        return r["forecast"]["revenue"] / q, r["forecast"]["cogs"] / q
+        q = _sum_months(r, months, "qty") or 1
+        return rev_of(r) / q, cogs_of(r) / q
 
     if metric == "gross_margin":
         m = float(target) / 100
@@ -476,7 +520,7 @@ def t_goal_seek(d: Data, entity, metric, target, items="all", **_):
             raise ValueError("target gross margin must be between 0 and 100 (%)")
         per_item = []
         for r in rows:
-            R, K = r["forecast"]["revenue"], r["forecast"]["cogs"]
+            R, K = rev_of(r), cogs_of(r)
             if R <= 0:
                 continue
             price_x = K / (R * (1 - m)) - 1
@@ -486,20 +530,20 @@ def t_goal_seek(d: Data, entity, metric, target, items="all", **_):
             per_item.append({
                 "item": r["item"],
                 "ytd_gross_margin": f"{s['gp_margin']['actual']:.1f}%" if s else None,
-                "nov_dec_forecast_gross_margin": f"{(R - K) / R * 100:.1f}%",
+                "forecast_gross_margin_in_those_months": f"{(R - K) / R * 100:.1f}%",
                 "option_price": {"price_change_needed": f"{price_x * 100:+.1f}%",
-                                 "realism": _realism(price_x, "price"),
+                                 "realism": _realism(price_x, "price", nm),
                                  "price_per_unit": f"AED {p_u:.2f} to AED {p_u * (1 + price_x):.2f}",
-                                 "operating_profit_change_nov_dec": _V(R * price_x)},
+                                 "operating_profit_change": _V(R * price_x)},
                 "option_cost": {"unit_cost_change_needed": f"{cost_y * 100:+.1f}%",
-                                "realism": _realism(cost_y, "unit_cost"),
+                                "realism": _realism(cost_y, "unit_cost", nm),
                                 "cost_per_unit": f"AED {c_u:.2f} to AED {c_u * (1 + cost_y):.2f}",
-                                "operating_profit_change_nov_dec": _V(-K * cost_y)}})
-        R = sum(r["forecast"]["revenue"] for r in rows)
-        K = sum(r["forecast"]["cogs"] for r in rows)
+                                "operating_profit_change": _V(-K * cost_y)}})
+        R = sum(rev_of(r) for r in rows)
+        K = sum(cogs_of(r) for r in rows)
         px, cy = K / (R * (1 - m)) - 1, R * (1 - m) / K - 1
         out.update({"target": f"{m * 100:.1f}% gross margin", "per_item": per_item,
-                    "all_items_together": {"nov_dec_forecast_gross_margin": f"{(R - K) / R * 100:.1f}%",
+                    "all_items_together": {"forecast_gross_margin_in_those_months": f"{(R - K) / R * 100:.1f}%",
                                            "price_change_needed": f"{px * 100:+.1f}%",
                                            "price_option_operating_profit_change": _V(R * px),
                                            "or_unit_cost_change_needed": f"{cy * 100:+.1f}%",
@@ -509,19 +553,19 @@ def t_goal_seek(d: Data, entity, metric, target, items="all", **_):
     if metric == "operating_profit":
         goal = fy if str(target).lower() in ("budget", "full-year budget") else float(target)
         gap = goal - le
-        R = sum(r["forecast"]["revenue"] for r in rows)
-        K = sum(r["forecast"]["cogs"] for r in rows)
+        R = sum(rev_of(r) for r in rows)
+        K = sum(cogs_of(r) for r in rows)
         GP = R - K
         out.update({"target": f"full-year operating profit {_A(goal)}",
                     "latest_estimate": _A(le), "gap_to_close": _V(gap),
-                    "nov_dec_revenue_of_items": _A(R),
+                    "forecast_revenue_of_items_in_those_months": _A(R),
                     "options": {
                         "price": {"change_needed": f"{gap / R * 100:+.1f}%",
-                                  "realism": _realism(gap / R, "price")} if R else None,
+                                  "realism": _realism(gap / R, "price", nm)} if R else None,
                         "unit_cost": {"change_needed": f"{-gap / K * 100:+.1f}%",
-                                      "realism": _realism(-gap / K, "unit_cost")} if K else None,
+                                      "realism": _realism(-gap / K, "unit_cost", nm)} if K else None,
                         "volume": {"change_needed": f"{gap / GP * 100:+.1f}%",
-                                   "realism": _realism(gap / GP, "volume")} if GP > 0 else None}})
+                                   "realism": _realism(gap / GP, "volume", nm)} if GP > 0 else None}})
         return out
     raise ValueError("metric must be gross_margin or operating_profit")
 
@@ -698,9 +742,9 @@ TOOLS = [
     {"name": "full_year_outlook", "description": "Full-year latest estimate (YTD actuals + Nov-Dec forecast) vs "
      "full-year budget, the Finance Manager's forecast assumptions and the sensitivity.",
      "input_schema": {"type": "object", "properties": {"entity": ENT}, "required": ["entity"]}},
-    {"name": "what_if", "description": "Scenario run in code on the Nov-Dec forecast: % change to price, unit cost or "
-     "volume for products, a category or 'all', and/or headcount changes by department. Returns the change in "
-     "full-year operating profit. Use for every 'what if' question.",
+    {"name": "what_if", "description": "Scenario run in code on the forecast months (Nov-Dec 2026), from a chosen "
+     "start month: % change to price, unit cost or volume for products, a category or 'all', and/or headcount "
+     "changes by department. Returns the change in full-year operating profit. Use for every 'what if' question.",
      "input_schema": {"type": "object", "properties": {
          "entity": ENT,
          "changes": {"type": "array", "items": {"type": "object", "properties": {
@@ -710,17 +754,21 @@ TOOLS = [
              "required": ["target", "lever", "pct"]}},
          "headcount_changes": {"type": "array", "items": {"type": "object", "properties": {
              "department": {"type": "string"}, "change": {"type": "number", "description": "e.g. -2 or 1"}},
-             "required": ["department", "change"]}}},
+             "required": ["department", "change"]}},
+         "start_month": {"type": "string", "description": "First month the change applies: 'November' (default) or "
+                         "'December' 2026. Use the month the user names ('from December')."}},
          "required": ["entity"]}},
     {"name": "goal_seek", "description": "Work back from a target, in code, for a subsidiary or the group: the price "
-     "or unit cost change needed on chosen products from 1 November to reach a target gross margin (%) or a full-year operating profit "
+     "or unit cost change needed on chosen products from a chosen start month (default 1 November) to reach a target gross margin (%) or a full-year operating profit "
      "(AED amount or 'budget'). Use for every 'how do we reach / what do we need' question.",
      "input_schema": {"type": "object", "properties": {
          "entity": ENT,
          "metric": {"type": "string", "enum": ["gross_margin", "operating_profit"]},
          "target": {"type": "string", "description": "Gross margin in %, e.g. '20'; or operating profit in AED, "
                     "e.g. '9000000', or 'budget'"},
-         "items": {"type": "string", "description": "Product name/code, category (e.g. 'rice') or 'all'"}},
+         "items": {"type": "string", "description": "Product name/code, category (e.g. 'rice') or 'all'"},
+         "start_month": {"type": "string", "description": "First month the change applies: 'November' (default) or "
+                         "'December' 2026."}},
          "required": ["entity", "metric", "target"]}},
     {"name": "group_review_status", "description": "Latest FAI Grp. Agent review: checks G1-G6, discrepancies, items "
      "resolved since the previous review and query emails.", "input_schema": {"type": "object", "properties": {}}},
