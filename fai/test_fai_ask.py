@@ -220,9 +220,10 @@ def _():
     for a in json.loads(log.read_text()):
         errs = A.check_answer(a["answer"], [])["errors"]
         assert not any(e["rule"] == "vague_forecast" for e in errs), (a["q"], errs)
+    import fai_commentary_check as chk   # the rule stays on for the MIS and BRM commentary
     for bad in ("The full-year forecast is AED 9.21m.", "The forecast for Nov-Dec is AED 1.09m.",
                 "Mirage Sips is forecast at AED 6.51m."):
-        assert any(e["rule"] == "vague_forecast" for e in A.check_answer(bad, [{"x": "AED 9.21m AED 1.09m AED 6.51m"}])["errors"]), bad
+        assert any(e["rule"] == "vague_forecast" for e in chk.style_errors([("x", bad, None)])), bad
 
 
 @case("Scenarios start from a chosen month: a December price rise is worth about half of Nov-Dec", "Challenging")
@@ -305,10 +306,12 @@ def _():
     log = Path(__file__).resolve().parent / "testdata" / "ask_answers_log11.json"
     for a in json.loads(log.read_text()):
         assert not any(e["rule"] == "vague_forecast" for e in A.check_answer(a["answer"], [])["errors"]), a["q"]
+    import fai_commentary_check as chk   # report commentary still checked; Ask FAI no longer (11 Dec decision)
     for bad in ("The full-year forecast is AED 9.21m.", "The group latest estimate is AED 4.38m.",
                 "Revenue is up.\nThe forecast is AED 9.21m."):
-        assert any(e["rule"] == "vague_forecast"
-                   for e in A.check_answer(bad, [{"x": "AED 9.21m AED 4.38m"}])["errors"]), bad
+        assert any(e["rule"] == "vague_forecast" for e in chk.style_errors([("x", bad, None)])), bad
+        assert A.check_answer(bad, [{"x": "AED 9.21m AED 4.38m"}])["status"] == "PASS", bad
+    assert A.check_answer("The full-year forecast is AED 9.99m.", [{"x": "AED 9.21m"}])["status"] == "FAIL"
 
 
 if __name__ == "__main__":

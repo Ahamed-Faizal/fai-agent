@@ -1003,7 +1003,9 @@ def check_answer(text: str, tool_results: list, said_by_user: list | None = None
             if not chk._in(chk._num(mt.group(1)), allowed[unit], tol):
                 errors.append({"rule": "number_not_in_data", "where": "answer",
                                "detail": f"'{mt.group(0)}' is not in what FAI's tools returned"})
-    errors += chk.style_errors([("answer", text, None)])
+    # The forecast wording rule ("say what is forecast") applies to the MIS and BRM, where a sentence is read on its
+    # own; in Ask FAI the question gives the context, and the rule held back correct answers (live runs 10-11 Dec).
+    errors += [e for e in chk.style_errors([("answer", text, None)]) if e["rule"] != "vague_forecast"]
     if len(text.split()) > 180:
         errors.append({"rule": "too_long", "where": "answer", "detail": f"{len(text.split())} words (limit 150)"})
     return {"status": "PASS" if not errors else "FAIL", "numbers_checked": n, "errors": errors}
