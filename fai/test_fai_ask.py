@@ -299,6 +299,18 @@ def _():
     assert A._A(0.2) == "AED 0"
 
 
+@case("Live run 11 Dec (log 11): the measure named in the sentence before counts; a bare figure still fails",
+      "Challenging")
+def _():
+    log = Path(__file__).resolve().parent / "testdata" / "ask_answers_log11.json"
+    for a in json.loads(log.read_text()):
+        assert not any(e["rule"] == "vague_forecast" for e in A.check_answer(a["answer"], [])["errors"]), a["q"]
+    for bad in ("The full-year forecast is AED 9.21m.", "The group latest estimate is AED 4.38m.",
+                "Revenue is up.\nThe forecast is AED 9.21m."):
+        assert any(e["rule"] == "vague_forecast"
+                   for e in A.check_answer(bad, [{"x": "AED 9.21m AED 4.38m"}])["errors"]), bad
+
+
 if __name__ == "__main__":
     w = max(len(r[1]) for r in results)
     for kind, name, status, detail in results:

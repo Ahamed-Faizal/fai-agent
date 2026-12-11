@@ -186,8 +186,9 @@ def style_errors(texts) -> list:
             if (bare or re.search(r"\b(outlook|latest estimate)\b[^.;]*\baed\b", sent)) \
                     and re.search(r"\baed\b|\d[\d.,]*\s*(%|m\b|k\b|bn\b)", sent) \
                     and not FORECAST_MEASURE_RE.search(sent) \
-                    and not (re.match(r"(the |its )?(full-year )?(latest estimate|outlook)", sent)
-                             and FORECAST_MEASURE_RE.search(prev)):
+                    and not FORECAST_MEASURE_RE.search(prev):
+                # the measure may be named in the sentence before, on the same line (log 11: "Forecast rent
+                # expense is on budget for the full year. The group latest estimate is AED 4.38m ...")
                 errs.append({"rule": "vague_forecast", "where": loc,
                              "detail": "say what is forecast, e.g. 'forecast operating profit' or 'forecast revenue'"})
             if re.search(r"\b(is|are) forecast(ed)?\b", sent):
