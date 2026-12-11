@@ -53,7 +53,7 @@ How you work:
 
 
 def _A(x):
-    return None if x is None else aed(abs(x))
+    return None if x is None else "AED 0" if abs(x) < 0.5 else aed(abs(x))
 
 
 def _V(x):
@@ -353,8 +353,8 @@ def t_item(d: Data, entity, query, **_):
                          "position": x["position"], "material": x["material"],
                          "headcount_closing": x["headcount_closing"],
                          "overtime": {"actual": _A(x["overtime"]["actual"]), "budget": _A(x["overtime"]["budget"])},
-                         "cost_per_head_month": {"actual": f"AED {x['cost_per_head_month']['actual']:.2f}",
-                                                 "budget": f"AED {x['cost_per_head_month']['budget']:.2f}"},
+                         "cost_per_head_month": {"actual": f"AED {x['cost_per_head_month']['actual']:,.0f}",
+                                                 "budget": f"AED {x['cost_per_head_month']['budget']:,.0f}"},
                          "finance_manager_reason": reasons.get(x["cost_center"], "not supplied"),
                          "full_year": _full_year(p, "payroll", x["cost_center"])})
     if not hits:
@@ -466,7 +466,7 @@ def t_what_if(d: Data, entity, changes=None, headcount_changes=None, start_month
     changes, headcount_changes = changes or [], headcount_changes or []
     if not changes and not headcount_changes:
         raise ValueError("Give at least one change")
-    total, detail = 0.0, []
+    total, detail, rev_total = 0.0, [], 0.0
     base_le = 0.0
     months, label = _start(d.pack(codes[0])["forecast"], start_month)
     for c in codes:
@@ -488,6 +488,7 @@ def t_what_if(d: Data, entity, changes=None, headcount_changes=None, start_month
             d_cogs = cogs * pct if lever in ("unit_cost", "volume") else 0.0
             d_op = d_rev - d_cogs
             total += d_op
+            rev_total += d_rev
             detail.append({"entity": d.entities[c]["short"], "change": f"{lever.replace('_', ' ')} {ch.get('pct'):+g}%",
                            "items": [r["item"] for r in rows], "months": label,
                            "forecast_revenue_in_those_months_before": _A(rev), "revenue_change": _V(d_rev),
@@ -508,7 +509,7 @@ def t_what_if(d: Data, entity, changes=None, headcount_changes=None, start_month
             detail.append({"entity": d.entities[c]["short"],
                            "change": f"{r['item']} headcount {n:+g} from {label.split('-')[0]}",
                            "months": label, "months_counted": len(months),
-                           "cost_per_head_month": f"AED {per_head:.2f}", "operating_profit_change": _V(d_op)})
+                           "cost_per_head_month": f"AED {per_head:,.0f}", "operating_profit_change": _V(d_op)})
     if not detail:
         raise ValueError("Nothing in the data matches those changes")
     budget = sum(d.pack(c)["forecast"]["pnl"]["operating_result"]["fy_budget"] for c in codes)
@@ -521,7 +522,26 @@ def t_what_if(d: Data, entity, changes=None, headcount_changes=None, start_month
             "changes": detail, "operating_profit_change_total": _V(total),
             "operating_profit_latest_estimate_before": _A(base_le),
             "operating_profit_latest_estimate_after": _A(base_le + total),
-            "full_year_budget": _A(budget), "after_vs_budget": _V(base_le + total - budget)}
+            "full_year_budget": _A(budget), "after_vs_budget": _V(base_le + total - budget),
+            **_revenue_effect(d, code, codes, rev_total)}
+
+
+def _revenue_effect(d: Data, code, codes, rev_total) -> dict:
+    """Full-year revenue before and after the scenario (log 10: 'forecast revenue if Dune & Date loses Nov-Dec')."""
+    if not rev_total:
+        return {}
+    out = {"revenue_change_total": _V(rev_total)}
+    sub_le = sum(d.pack(c)["forecast"]["pnl"]["revenue"]["latest_estimate"] for c in codes)
+    if code != "group":
+        out.update({"full_year_revenue_latest_estimate_before": _A(sub_le),
+                    "full_year_revenue_latest_estimate_after": _A(sub_le + rev_total)})
+    if d.cons and d.cons.get("outlook"):
+        g = d.cons["outlook"]["group"]["revenue"]["latest_estimate"]
+        out.update({"group_full_year_revenue_latest_estimate_before": _A(g),
+                    "group_full_year_revenue_latest_estimate_after": _A(g + rev_total),
+                    "group_revenue_note": "Group revenue after intercompany elimination; the change assumes the "
+                                          "products affected are sold to third parties."})
+    return out
 
 
 def _realism(x: float, lever: str, n_months: int = 2) -> str:
@@ -730,6 +750,40 @@ def _acct(x, kind):
     return r
 
 
+BUCKETS = (("0_30", 0, 30), ("31_60", 31, 60), ("61_90", 61, 90), ("over_90", 91, 10 ** 6))
+
+
+def _past_terms(d: Data, entity, side) -> dict:
+    """Balances older than each account's credit terms, from every account in the subsidiaries' ledgers
+    (log 10: 'any overdue payments to any supplier?'). Ageing buckets are 30 days wide, so a bucket that straddles
+    the terms (e.g. 31-60 days on 45-day terms) is reported as 'possibly' past terms, not added to the total."""
+    code = d.entity(entity)
+    codes = [c for c in d.entities if c in d.packs] if code == "group" else [code]
+    rows, definite, possible = [], 0.0, 0.0
+    for c in codes:
+        L = ((d.pack(c).get("balance_sheet") or {}).get(side) or {})
+        for x in L.get("ledger") or []:
+            t = x.get("credit_terms_days")
+            if t in (None, ""):
+                continue
+            t = int(t)
+            sure = sum(x["ageing"][k] for k, lo, hi in BUCKETS if lo > t)
+            maybe = sum(x["ageing"][k] for k, lo, hi in BUCKETS if lo <= t < hi and t > lo)
+            if sure > 0.5 or maybe > 0.5:
+                rows.append({"name": x["name"], "company": d.short(c), "credit_terms": f"{t} days",
+                             "past_terms": _A(sure), "possibly_past_terms": _A(maybe) if maybe > 0.5 else None,
+                             "_s": sure})
+                definite += sure
+                possible += maybe
+    rows.sort(key=lambda r: -r["_s"])
+    for r in rows:
+        r.pop("_s")
+    return {"total_past_terms": _A(definite), "possibly_past_terms_total": _A(possible),
+            "accounts": len(rows), "largest": rows[:8],
+            "method": "From each account's ageing and credit terms in the subsidiaries' ledgers. 'Possibly' = the "
+                      "part of a 30-day ageing bucket that straddles the terms (exact due dates not held)."}
+
+
 def t_ledger(d: Data, entity, side="receivables", name=None, **_):
     if side not in ("receivables", "payables"):
         raise ValueError("side must be 'receivables' (customers) or 'payables' (suppliers)")
@@ -741,6 +795,7 @@ def t_ledger(d: Data, entity, side="receivables", name=None, **_):
            "ageing_total": {lab: _A(L["ageing_total"][k]) for k, lab in AGE},
            "top5_share_of_total": _pc(L["top5_share_pct"]),
            "largest_first": [_acct(x, kind) for x in L["top"]]}
+    out["past_credit_terms"] = _past_terms(d, entity, side)
     over = [x for x in rows if x["ageing"]["over_90"] > 0.5]
     out["accounts_over_90_days"] = [{"name": x["name"], "over_90_days": _A(x["ageing"]["over_90"])}
                                     for x in sorted(over, key=lambda x: -x["ageing"]["over_90"])]
@@ -842,7 +897,8 @@ TOOLS = [
      "cycle), headcount and Emiratisation, and balance sheet flags. Subsidiary or 'group'.",
      "input_schema": {"type": "object", "properties": {"entity": ENT}, "required": ["entity"]}},
     {"name": "receivables_payables", "description": "Trade receivables (customers) or trade payables (suppliers): "
-     "total, ageing buckets, the largest accounts with their ageing and credit terms, and accounts over 90 days. "
+     "total, ageing buckets, the largest accounts with their ageing and credit terms, balances past their "
+     "credit terms (overdue) across all accounts, and accounts over 90 days. "
      "Pass name to look up one customer or supplier. Subsidiary or 'group'.",
      "input_schema": {"type": "object", "properties": {"entity": ENT, "side": {"type": "string",
                       "enum": ["receivables", "payables"]}, "name": {"type": "string",

@@ -282,6 +282,23 @@ def _():
     assert not A.run_tool(D, "stock_near_expiry", {"entity": "group", "days_of_stock_sold": 42})["ok"]
 
 
+@case("Live run 11 Dec (log 10): overdue balances by credit terms; revenue after a scenario; readable amounts",
+      "Challenging")
+def _():
+    pt = A.run_tool(D, "receivables_payables", {"entity": "group", "side": "payables"})["result"]["past_credit_terms"]
+    assert pt["total_past_terms"] == "AED 1.31m" and pt["largest"][0]["name"] == "Citrus Coast Concentrates"
+    spice = next(x for x in pt["largest"] if x["name"] == "Spice Route Importers")
+    assert spice["credit_terms"] == "45 days" and spice["possibly_past_terms"] == "AED 172k"
+    w = A.run_tool(D, "what_if", {"entity": "Dune & Date Foods",
+                                  "changes": [{"target": "all", "lever": "volume", "pct": -100}]})["result"]
+    assert w["revenue_change_total"] == "−AED 19.93m" and w["full_year_revenue_latest_estimate_after"] == "AED 95.67m"
+    assert w["group_full_year_revenue_latest_estimate_after"] == "AED 181.83m"
+    h = A.run_tool(D, "what_if", {"entity": "Dune & Date Foods", "start_month": "December",
+                                  "headcount_changes": [{"department": "Finance", "change": -1}]})["result"]
+    assert h["changes"][0]["cost_per_head_month"] == "AED 19,285" and "revenue_change_total" not in h
+    assert A._A(0.2) == "AED 0"
+
+
 if __name__ == "__main__":
     w = max(len(r[1]) for r in results)
     for kind, name, status, detail in results:
