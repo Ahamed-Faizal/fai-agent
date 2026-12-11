@@ -175,8 +175,9 @@ def _():
 def _():
     ok = A.check_answer("It changes only the Nov-Dec forecast. It is not in the approved forecast.", [])
     assert not any(e["rule"] == "vague_forecast" for e in ok["errors"])
-    bad = A.check_answer("The full-year forecast is AED 9.21m.", [{"x": "AED 9.21m"}])
-    assert any(e["rule"] == "vague_forecast" for e in bad["errors"])
+    import fai_commentary_check as chk   # report commentary only, since 11 Dec
+    assert any(e["rule"] == "vague_forecast"
+               for e in chk.style_errors([("x", "The full-year forecast is AED 9.21m.", None)]))
 
 
 @case("Live run 10 Dec (log 6): group rent gives each company and a total added up in code", "Challenging")
