@@ -116,6 +116,26 @@ def request_approval(slot, kind, ref, role, title, intro, rows, attachments=None
     return r["ok"]
 
 
+def code_on_disk() -> str:
+    """The commit the hosting platform has checked out now (read from .git on every page load, no subprocess).
+    P.BUILD is the commit the app's modules were loaded from; they differ until the app is rebooted."""
+    try:
+        g = Path(__file__).resolve().parent / ".git"
+        head = (g / "HEAD").read_text().strip()
+        if not head.startswith("ref:"):
+            return head[:7]
+        ref = head.split(" ", 1)[1]
+        f = g / ref
+        if f.exists():
+            return f.read_text().strip()[:7]
+        for line in (g / "packed-refs").read_text().splitlines():
+            if line.endswith(" " + ref):
+                return line[:7]
+    except Exception:  # noqa: BLE001 - no .git on the host
+        pass
+    return "unknown"
+
+
 def apply_email_decisions() -> int:
     """Applies every decision made from an email, whichever page is open (run at the top of each app run).
     Slots: 'pack-<code>-v<version>' (Finance Manager) and 'query-<i>' (Group Finance Manager)."""
@@ -242,7 +262,11 @@ def sidebar():
     with st.sidebar:
         st.markdown("## 📊 FAI · Finance AI")
         st.caption("Month-end MIS, BRM and consolidation agent. **Synthetic demo data – fictional companies.**")
-        st.caption(f"Build `{P.BUILD}`")
+        disk = code_on_disk()
+        st.caption(f"Build `{disk}`")
+        if disk != P.BUILD and "unknown" not in (disk, P.BUILD):
+            st.warning(f"New code ({disk}) has arrived, but part of the app is still running {P.BUILD}. "
+                       "Reboot the app (Manage app → ⋮ → Reboot) to load all of it.")
         st.radio("Go to", PAGES, key="page")
         st.divider()
         st.markdown("**Commentary writer**")
@@ -1315,7 +1339,7 @@ def page_log():
         ev += [{**e, "entity": ent_name(c)} for e in p["audit_log"]]
     if ev:
         st.dataframe(pd.DataFrame(ev).sort_values("at"), hide_index=True)
-    dump = {"build": P.BUILD, "packs": s["packs"], "reviews": s["reviews"], "emails": s["emails"], "claude_calls": s["llm_calls"],
+    dump = {"build": P.BUILD, "code_on_disk": code_on_disk(), "packs": s["packs"], "reviews": s["reviews"], "emails": s["emails"], "claude_calls": s["llm_calls"],
             "events": s["events"], "consolidation": s["cons"], "group_commentary": s["group"],
             "ask_fai": [{k: v for k, v in h.items() if k != "calls"} for h in s["ask"]]}
     st.download_button("Download full log (JSON)", json.dumps(dump, indent=1, default=str),
