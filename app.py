@@ -326,14 +326,14 @@ digraph {
     st.divider()
     st.markdown("### Try it in 5 minutes")
     st.markdown("""
-1. **Run FAI Sub. Agent for all subsidiaries** – *Dune & Date Foods* and *Mirage Sips* run at the same time (first
-   submission). When a pack passes the checks, FAI builds the MIS and BRM and sends it to its Finance Manager by
-   itself (by email if you turn that on).
+1. **Drop the ERP extracts** for *Dune & Date Foods* and *Mirage Sips* on page 1 – the upload is the trigger. FAI
+   reads the company from each file and runs both at the same time. When a pack passes the checks, FAI builds the
+   MIS and BRM and sends it to its Finance Manager by itself (by email if you turn that on).
 2. **Finance Manager approval** – review each pack, download the MIS and BRM, approve.
    For Mirage Sips, the *demo helper* applies two manual edits a Finance Manager might make.
 3. **Group review** – starts by itself once both packs are approved. FAI Grp. Agent finds discrepancies, blocks
    consolidation and drafts a query email; the Group Finance Manager approves it before it goes out.
-4. Load the **corrected Mirage Sips extract** and approve it again. The review re-runs by itself – now clean – and
+4. Drop the **corrected Mirage Sips extract (v2)** and approve it again. The review re-runs by itself – now clean – and
    FAI consolidates and builds the group MIS and BRM.
 5. Open the **group pack** and download the group MIS and BRM.
 6. **Ask FAI** anything about the results, including what-ifs such as "what if rice costs rise 10%?". See cost and
@@ -466,21 +466,20 @@ def run_sub(code, extract, assumptions, version, data_version=None):
         return _finish_sub(code, prep, out, err, box)
 
 
-def run_all_subs():
-    """Runs every subsidiary at once: validation and calculations in code, then the Claude commentary calls in
-    parallel (one thread per company; threads make no Streamlit calls), then submission one by one. A company
-    that fails validation or the guardrail check stops on its own; the others carry on."""
+def run_subs(items, label="all subsidiaries"):
+    """Runs several subsidiaries at once. items = [(code, extract path, data version)]. Validation and calculations
+    in code, then the Claude commentary calls in parallel (one thread per company; threads make no Streamlit
+    calls), then submission one by one. A company that fails validation or the guardrail check stops on its own;
+    the others carry on."""
     from concurrent.futures import ThreadPoolExecutor
-    s = S()
     client = live_client()
     model, effort = secret("FAI_MODEL", llm.DEFAULT_MODEL), secret("FAI_EFFORT", llm.DEFAULT_EFFORT)
-    jobs, done = {}, 0
-    with st.status("FAI Sub. Agent running for all subsidiaries…", expanded=True) as box:
-        for code, e in P.ENTITIES.items():
-            v = min(e["versions"])  # first submission; resubmissions run one company at a time
+    jobs, done, results = {}, 0, {}
+    with st.status(f"FAI Sub. Agent running for {label}…", expanded=True) as box:
+        for code, extract, v in items:
             version, data_version = _versions(code, v, v)
-            st.markdown(f"**{ent_name(code)}** – extract v{v}")
-            prep = _prepare(code, P.DATA / e["versions"][v]["extract"], _assumptions_for(code, v), version)
+            st.markdown(f"**{ent_name(code)}** – {Path(extract).name}")
+            prep = _prepare(code, extract, _assumptions_for(code, v), version)
             if prep["blocked"]:
                 st.error(f"{ent_name(code)} stopped: the extract failed validation. The other companies carry on.")
                 continue
@@ -497,8 +496,78 @@ def run_all_subs():
         with st.status(f"{ent_name(code)}: checking and submitting…", expanded=False) as b:
             out, err = results[code]
             done += bool(_finish_sub(code, prep, out, err, b))
-    log("run_all", "FAI Sub. Agent", f"{done} of {len(P.ENTITIES)} subsidiaries sent for approval")
-    return done == len(P.ENTITIES)
+    log("run_all", "FAI Sub. Agent", f"{done} of {len(items)} subsidiaries sent for approval")
+    return done == len(items)
+
+
+def run_all_subs():
+    """Every subsidiary with its built-in first-submission demo extract (v1)."""
+    return run_subs([(c, P.DATA / e["versions"][min(e["versions"])]["extract"], min(e["versions"]))
+                     for c, e in P.ENTITIES.items()])
+
+
+def _identify_extract(path):
+    """The company in the file's REPORT_INFO sheet, and which built-in demo extract it is (same bytes), if any."""
+    import hashlib
+    info = pd.read_excel(path, sheet_name="REPORT_INFO", header=None).iloc[:12]
+    code = next((int(float(str(r[1]).strip())) for _, r in info.iterrows()
+                 if str(r[0]).strip().lower().replace("_", " ") == "company code"), None)
+    digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    demo_v = next((v for v, x in (P.ENTITIES.get(code) or {}).get("versions", {}).items()
+                   if hashlib.sha256((P.DATA / x["extract"]).read_bytes()).hexdigest() == digest), None)
+    return code, demo_v
+
+
+def erp_drop():
+    """The trigger: dropping month-end ERP extracts starts FAI Sub. Agent for each company found in them."""
+    s = S()
+    n = s.setdefault("drop_n", 0)
+    files = st.file_uploader("Drop the month-end ERP extracts here (.xlsx, one per subsidiary)", type=["xlsx"],
+                             accept_multiple_files=True, key=f"erp-drop-{n}")
+    if not files:
+        return
+    s["drop_n"] = n + 1          # the box clears after this run, so a file can be dropped again later
+    items = []
+    for f in files:
+        path = Path(s["workdir"]) / f"erp_{f.name}"
+        path.write_bytes(f.getvalue())
+        try:
+            code, demo_v = _identify_extract(path)
+        except Exception as e:  # noqa: BLE001 - not the extract template
+            st.error(f"{f.name}: FAI could not read this as an ERP extract (no REPORT_INFO sheet with a company "
+                     f"code: {e}).")
+            continue
+        if code is None:
+            st.error(f"{f.name}: no company code in its REPORT_INFO sheet, so FAI cannot tell whose extract it is.")
+            continue
+        if code not in P.ENTITIES:
+            st.error(f"{f.name}: " + ("this is the head office's file; FAI Grp. Agent reads it at consolidation, so "
+                                      "there is nothing for FAI Sub. Agent to run." if code == 1000 else
+                                      f"company {code} is not one of the subsidiaries FAI runs for."))
+            continue
+        if any(c == code for c, _, _ in items):
+            st.warning(f"Two files for {ent_name(code)}: using {f.name}, the later one.")
+        items = [i for i in items if i[0] != code] + [(code, path, demo_v or max(P.ENTITIES[code]["versions"]))]
+        log("extract_uploaded", "Subsidiary finance team", f"{f.name}: {ent_name(code)} – FAI Sub. Agent started")
+    if items:
+        st.info(f"Upload received: {', '.join(f'{ent_name(c)} ({Path(p).name})' for c, p, _ in items)}. "
+                "FAI Sub. Agent is starting.")
+        if run_subs(items, " and ".join(ent_name(c) for c, _, _ in items)):
+            st.rerun()
+
+
+def pack_status_table():
+    s = S()
+    if not s["packs"]:
+        return
+    rows = []
+    for c in P.ENTITIES:
+        h = (s["packs"].get(c) or {}).get("header")
+        if h:
+            v = h["report_version"]
+            rows.append({"Subsidiary": ent_name(c), "Version": f"v{v}", "Status": h["status"],
+                         "Approval email": "sent – waiting" if f"pack-{c}-v{v}" in mail_slots() else "–"})
+    st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
 
 
 def _hand_to_fm(code):
@@ -539,10 +608,22 @@ def _submit_pack(code, prep, out):
 def page_sub():
     st.title("1 · Run FAI Sub. Agent")
     st.caption("Who acts: the subsidiary finance team, after the books close.")
+    st.markdown("**The upload is the trigger.** Drop each subsidiary's month-end ERP extract below. FAI reads which "
+                "company each file belongs to and starts at once: validation, calculations, Claude's commentary "
+                "(all companies at the same time), the Arabic summary, the MIS and BRM, and the approval email to "
+                "each Finance Manager.")
+    erp_drop()
+    pack_status_table()
+    with st.expander("Demo files: the synthetic ERP extracts to drop in"):
+        st.caption("Fictional companies. Download them, then drop them in the box above. The Mirage Sips v2 file "
+                   "is the corrected extract, for the resubmission after the group query.")
+        for code, e in P.ENTITIES.items():
+            for v, x in e["versions"].items():
+                f = P.DATA / x["extract"]
+                st.download_button(f"⬇ {f.name}  ·  {e['short']} v{v} – {x['label']}", f.read_bytes(), f.name,
+                                   key=f"demo-dl-{code}-{v}")
     names = " and ".join(P.ENTITIES[c]["short"] for c in P.ENTITIES)
-    st.markdown(f"Run every subsidiary at once ({names}). Claude writes their commentaries at the same time; "
-                "each pack goes to its own Finance Manager as soon as it passes the checks.")
-    if st.button("Run FAI Sub. Agent for all subsidiaries", type="primary", key="run-all"):
+    if st.button(f"Or run {names} with the built-in demo extracts", key="run-all"):
         if run_all_subs():
             st.rerun()
     st.divider()
@@ -1023,8 +1104,10 @@ def page_group():
                "overrides with the open items noted).")
     if 1200 in P.ENTITIES and s["packs"].get(1200, {}).get("header", {}).get("report_version") == 1:
         st.markdown("**Demo:** Mirage Sips records the missing intercompany invoice, reclassifies Sundry Expenses "
-                    "and resubmits.")
-        if st.button("Run FAI Sub. Agent on the corrected Mirage Sips extract (v2)"):
+                    "and resubmits: drop the corrected extract (MSF_1200_ERP_Extract_FY2026_P10_v2.xlsx) on page 1, "
+                    "and FAI runs it by itself.")
+        st.button("Go to page 1 to drop the corrected extract", on_click=go, args=(PAGES[1],), key="go-drop")
+        if st.button("Or run it with the built-in corrected extract (v2)"):
             if run_sub(1200, P.DATA / P.ENTITIES[1200]["versions"][2]["extract"], P.demo_assumptions(1200, 2), 2):
                 st.rerun()
     with st.expander("Group Finance Manager override"):
