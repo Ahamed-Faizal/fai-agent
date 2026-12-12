@@ -738,13 +738,72 @@ def _kpis(pkg):
         col.metric(label, money(a), f"{money(a - b, signed=True)} vs budget")
 
 
+def balance_sheet_ui(bs, com=None, key="bs"):
+    """The balance sheet as the MIS and BRM show it (same view code, so the figures are identical)."""
+    import fai_bs_view as bsv
+    if not bs:
+        st.info("No balance sheet in this pack.")
+        return
+    v = bsv.view(bs, com)
+    cols = st.columns(len(v["tiles"]) + 1)
+    for col, t in zip(cols, v["tiles"] + [v["people_tile"]]):
+        col.metric(t["lab"], t["val"])
+        colour = "green" if t["good"] is True else "red" if t["good"] is False else "gray"
+        col.markdown(f":{colour}[{t['delta']}]")
+        if t.get("sub"):
+            col.caption(t["sub"])
+    for k in ("position", "cash", "ledgers", "stock"):
+        st.markdown(f"- {v['head'][k]}")
+    t1, t2, t3, t4, t5, t6 = st.tabs(["Financial position", "Cash flow", "Working capital days", "Receivables",
+                                      "Payables", "Stock near expiry"])
+
+    def table(rows, cols_map):
+        st.dataframe(pd.DataFrame([{lab: (r.get(k, "") if r.get("kind") != "sec" or k == "label" else "")
+                                    for k, lab in cols_map.items()} for r in rows]),
+                     hide_index=True, use_container_width=True)
+    with t1:
+        st.caption(f"AED m. {v['open_lbl']} vs {v['close_lbl']}.")
+        table([{**r, "label": r["label"].upper() if r.get("kind") == "sec" else r["label"]} for r in v["bs_rows"]],
+              {"label": "Line", "open": v["open_lbl"], "close": v["close_lbl"], "mv": "Movement"})
+    with t2:
+        st.caption("AED m, year to date, as it affects cash.")
+        table(v["cf_rows"], {"label": "Item", "amt": "AED m"})
+    with t3:
+        st.caption(v["notes"]["days_basis"])
+        table(v["days"], {"label": "Measure", "open": v["open_lbl"], "close": v["close_lbl"], "chg": "Change (days)"})
+    with t4:
+        st.caption("AED k. " + v["notes"]["receivables"])
+        table(v["ar_rows"], {"name": "Customer", "terms": "Terms (days)", "b0": "0–30", "b1": "31–60",
+                             "b2": "61–90", "b3": "Over 90", "tot": "Total", "share": "Share"})
+    with t5:
+        st.caption("AED k. " + v["notes"]["payables"])
+        table(v["ap_rows"], {"name": "Supplier", "terms": "Terms (days)", "b0": "0–30", "b1": "31–60",
+                             "b2": "61–90", "b3": "Over 90", "tot": "Total", "share": "Share"})
+    with t6:
+        st.caption(v["notes"]["expiry"] + " " + v["notes"]["expiry_method"])
+        table(v["exp_rows"], {"name": "Product", "expiry": "Expiry", "days_left": "Days left", "value": "Value (AED k)",
+                              "days_sales": "Days of sales held", "risk": "At risk (AED k)"})
+
+
+def arabic_summary_ui(com):
+    ar = (com or {}).get("executive_summary_ar")
+    if not ar:
+        return
+    import fai_arabic
+    with st.expander("الملخص التنفيذي · Executive summary in Arabic"):
+        rtl_markdown("**" + ar["headline"] + "**\n" + "\n".join(f"- {m}" for m in ar["key_messages"]))
+        st.caption(fai_arabic.NOTE_EN)
+
+
 def _commentary_view(pkg):
     com = pkg["commentary"]
     es = com["executive_summary"]
     st.markdown(f"#### {es['headline']}")
     for m in es.get("key_messages", []):
         st.markdown(f"- {m}")
-    tabs = st.tabs(["Drivers", "Outlook", "Decisions", "Questions for the FM", "Data notes", "Checker"])
+    arabic_summary_ui(com)
+    tabs = st.tabs(["Drivers", "Outlook", "Decisions", "Balance sheet", "Questions for the FM", "Data notes",
+                    "Checker"])
     with tabs[0]:
         for key, label in (("revenue", "Revenue"), ("gross_profit", "Gross profit"), ("ga", "G&A"),
                            ("payroll", "Payroll")):
@@ -770,16 +829,18 @@ def _commentary_view(pkg):
                                     "Impact": r["impact"], "In forecast?": r["in_forecast"]} for r in rows]),
                      hide_index=True)
     with tabs[3]:
+        balance_sheet_ui(pkg.get("balance_sheet"), com, key=f"bs-{pkg['header'].get('company_code', '')}")
+    with tabs[4]:
         qs = com.get("open_questions", [])
         if qs:
             st.dataframe(pd.DataFrame(qs), hide_index=True)
         else:
             st.write("No open questions: every material driver has a Finance Manager reason.")
-    with tabs[4]:
+    with tabs[5]:
         for n in com.get("data_notes", []):
             st.markdown(f"- {n}")
         st.markdown(f"- {com.get('intercompany_note', '')}")
-    with tabs[5]:
+    with tabs[6]:
         show_check(pkg["commentary_check"])
 
 
@@ -1195,10 +1256,14 @@ def page_cons():
     st.markdown(f"#### {com['executive_summary']['headline']}")
     for m in com["executive_summary"].get("key_messages", []):
         st.markdown(f"- {m}")
+    arabic_summary_ui(com)
+    st.markdown("#### Decisions for the Group CFO")
     rows = dec.merge(dec.group_candidates(cons), com.get("actions", []))
     st.dataframe(pd.DataFrame([{"Decision": r["action"], "Why it is here": f"{r['source']}: {r['item']}",
                                 "Impact": r["impact"], "In forecast?": r["in_forecast"]} for r in rows]),
                  hide_index=True)
+    st.markdown("#### Financial position (consolidated)")
+    balance_sheet_ui(cons.get("balance_sheet"), com, key="bs-group")
     show_check(s["group"]["check"], "Group guardrail check")
     st.markdown("#### Group reports")
     if not s["group_files"]:
