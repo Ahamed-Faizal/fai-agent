@@ -152,6 +152,14 @@
     {
       "id": "NEW:MSB-5003",
       "action": "Add Karak Chai and its launch costs to the 2027 budget"
+    },
+    {
+      "id": "AR90",
+      "action": "Chase Swift Stop Convenience for the AED 548k over 90 days"
+    },
+    {
+      "id": "EXP",
+      "action": "Promote the Energy Drink and Pomegranate Juice batches before they expire"
     }
   ],
   "intercompany_note": "Intercompany purchases from Dune & Date Foods of AED 450k YTD; open payable AED 167k.",

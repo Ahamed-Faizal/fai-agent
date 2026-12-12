@@ -11,12 +11,15 @@ Rules (in priority order, max 4 per entity):
   GL      Unbudgeted G&A accounts (reclassify or budget).
   DISC    Discontinued SKUs with budget left (release the remaining budget).
 Group:   CTRL  issues found at first submission (month-end control improvement).
+Balance sheet (after the P&L rules, max 2): AR90 receivables over 90 days; EXP stock likely to expire unsold
+(group: G-AR90, G-EXP), from the balance sheet engine.
 """
 from __future__ import annotations
 
 from fai_format import aed
 
-MAX_DECISIONS = 4
+MAX_DECISIONS = 4          # P&L rules
+MAX_BS_DECISIONS = 2       # balance sheet rules, added after them
 
 
 def sub_candidates(pkg: dict) -> list[dict]:
@@ -50,7 +53,11 @@ def sub_candidates(pkg: dict) -> list[dict]:
             out.append({"id": f"DISC:{a['id']}", "source": "Discontinued SKU", "item": a["label"],
                         "impact": (f"{aed(rest)} remaining budget revenue" if rest else "Remaining budget"),
                         "in_forecast": "Yes (zero sales)", "owner": "Finance"})
-    return out[:MAX_DECISIONS]
+    return out[:MAX_DECISIONS] + _bs(pkg.get("balance_sheet"))
+
+
+def _bs(bs: dict | None) -> list[dict]:
+    return [dict(c) for c in ((bs or {}).get("decision_candidates") or [])][:MAX_BS_DECISIONS]
 
 
 def group_candidates(cons: dict, packages: list[dict] | None = None) -> list[dict]:
@@ -83,7 +90,7 @@ def group_candidates(cons: dict, packages: list[dict] | None = None) -> list[dic
                     "item": f"{len(res)} issues at first submission ({', '.join(sorted({r['entity_name'] for r in res}))})",
                     "impact": "Clean first submission next month", "in_forecast": "n/a",
                     "owner": "Subsidiary Finance Managers"})
-    return out[:MAX_DECISIONS]
+    return out[:MAX_DECISIONS] + _bs(cons.get("balance_sheet"))
 
 
 def merge(candidates: list[dict], actions: list[dict]) -> list[dict]:

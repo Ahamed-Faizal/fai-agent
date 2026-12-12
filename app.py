@@ -824,7 +824,8 @@ def _commentary_view(pkg):
     with tabs[2]:
         rows = dec.merge(dec.sub_candidates(pkg), com.get("actions", []))
         st.caption("Each decision comes from a rule in the code (lever, headcount, new or discontinued item, "
-                   "mapping gap); Claude only words it. 'In forecast?' shows whether the outlook already includes it.")
+                   "mapping gap, receivables over 90 days, stock near expiry); Claude only words it. 'In forecast?' "
+                   "shows whether the outlook already includes it.")
         st.dataframe(pd.DataFrame([{"Decision": r["action"], "Why it is here": f"{r['source']}: {r['item']}",
                                     "Impact": r["impact"], "In forecast?": r["in_forecast"]} for r in rows]),
                      hide_index=True)

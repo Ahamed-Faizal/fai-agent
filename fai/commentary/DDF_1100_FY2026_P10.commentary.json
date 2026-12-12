@@ -150,6 +150,14 @@
     {
       "id": "DISC:DDF-5001",
       "action": "Release the remaining budget for the delisted pasta SKU"
+    },
+    {
+      "id": "AR90",
+      "action": "Agree a payment plan with Saffron Bay for the AED 1.15m over 90 days"
+    },
+    {
+      "id": "EXP",
+      "action": "Promote or return the Durum Pasta Penne stock before it expires"
     }
   ],
   "intercompany_note": "Intercompany sales to Mirage Sips of AED 450k YTD; open receivable AED 167k.",

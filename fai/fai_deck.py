@@ -568,13 +568,14 @@ def bs_slides(d: "Deck", v: dict, short: str):
 def actions_slide(d: Deck, kicker, title, decisions):
     s = d.slide(kicker, title, notes="How these are chosen: FAI selects decisions by fixed rules (management levers "
                 "from the sensitivity, headcount above budget, new SKUs or accounts without budget, discontinued "
-                "SKUs, control findings). Code calculates the impact and states whether the forecast includes it; "
+                "SKUs, control findings, receivables over 90 days, stock near expiry). Code calculates the impact and states whether the forecast includes it; "
                 "AI only words the decision; the Finance Manager approves.")
     rows = [["#", "Decision", "Why it is here", "Impact", "In forecast?", "Owner"]]
     for i, a in enumerate(decisions, 1):
         rows.append([str(i), a["action"], a["source"], a["impact"], a["in_forecast"], a["owner"]])
-    gt = d.table(s, Inches(0.5), Inches(1.55), Inches(12.33), rows, [0.35, 3.7, 2.2, 2.6, 1.7, 1.6], size=13,
-                 row_h=0.7, first_left=True, name="Decisions table")
+    rh, sz = (0.7, 13) if len(rows) <= 5 else (0.62, 12)      # up to 6 decisions (4 P&L + 2 balance sheet)
+    gt = d.table(s, Inches(0.5), Inches(1.55), Inches(12.33), rows, [0.35, 3.7, 2.2, 2.6, 1.7, 1.6], size=sz,
+                 row_h=rh, first_left=True, name="Decisions table")
     t = gt.table
     for r in range(len(rows)):
         for c in range(1, 6):
@@ -583,10 +584,10 @@ def actions_slide(d: Deck, kicker, title, decisions):
         if r and t.cell(r, 4).text_frame.paragraphs[0].runs[0].text == "No":
             t.cell(r, 4).text_frame.paragraphs[0].runs[0].font.color.rgb = AMBER
             t.cell(r, 4).text_frame.paragraphs[0].runs[0].font.bold = True
-    d.text(s, Inches(0.5), Inches(1.65 + 0.7 * len(rows)), Inches(12.3), Inches(0.6),
+    d.text(s, Inches(0.5), Inches(1.65 + rh * len(rows)), Inches(12.3), Inches(0.6),
            "Selected by FAI's rules: management levers (not in the forecast), headcount above budget, items without "
-           "budget, discontinued SKUs and control findings. Impact calculated by code; wording by AI; approved by the "
-           "Finance Manager.", size=11, color=GREY, italic=True)
+           "budget, discontinued SKUs, control findings, receivables over 90 days and stock near expiry. Impact "
+           "calculated by code; wording by AI; approved by the Finance Manager.", size=11, color=GREY, italic=True)
     return s
 
 

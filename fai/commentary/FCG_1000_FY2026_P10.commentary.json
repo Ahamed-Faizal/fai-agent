@@ -113,6 +113,14 @@
     {
       "id": "G-CTRL",
       "action": "Add an intercompany cut-off check to the month-end calendar"
+    },
+    {
+      "id": "G-AR90",
+      "action": "Escalate collection of the AED 1.94m over 90 days, mainly Saffron Bay"
+    },
+    {
+      "id": "G-EXP",
+      "action": "Clear the AED 226k of stock at risk of expiry through promotions or returns"
     }
   ]
 }

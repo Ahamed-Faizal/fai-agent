@@ -162,6 +162,14 @@
     {
       "id": "GL:71190",
       "action": "Reclassify Sundry Expenses to the correct maintenance account"
+    },
+    {
+      "id": "AR90",
+      "action": "Chase Swift Stop Convenience for the AED 548k over 90 days"
+    },
+    {
+      "id": "EXP",
+      "action": "Promote the Energy Drink and Pomegranate Juice batches before they expire"
     }
   ],
   "intercompany_note": "Intercompany purchases from Dune & Date Foods of AED 405k YTD; open payable AED 122k.",

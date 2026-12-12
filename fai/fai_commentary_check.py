@@ -129,7 +129,7 @@ WORD_LIMITS = [  # (location prefix, max words)
     ("outlook.risks_opportunities", 22), ("outlook.sensitivity", 28), ("actions[", 16),
     ("data_notes", 28), ("intercompany_note", 25), ("open_questions", 30),
 ]
-MAX_ITEMS = {"key_messages": 4, "risks_opportunities": 3, "actions": 4, "data_notes": 3}
+MAX_ITEMS = {"key_messages": 4, "risks_opportunities": 3, "actions": 6, "data_notes": 3}
 
 
 def length_errors(c: dict, texts) -> list:

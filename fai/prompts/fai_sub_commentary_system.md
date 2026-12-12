@@ -31,7 +31,7 @@ A code checker reads your output before any person sees it. It rejects the whole
 2. Every `always_explain` and `borderline` item: mention its item name somewhere (a borderline item is judged on its unrounded value; say whether it is material). Usually in `data_notes`.
 3. A driver with `"below_materiality": true` is the largest move in its area although it is under the 5% threshold. Comment on it like any other driver and say it is below the 5% materiality threshold, e.g. "Sales & Marketing AED 165k (3.0%) under budget, below the 5% threshold: ...".
    **Bridges:** when you quote one effect of a bridge (`gp_bridge_aed`, `revenue_bridge_aed` or a driver's `effects_aed`) that is larger than the total movement, give the total and the offsetting effect in the same sentence, e.g. "gross profit AED 1.56m behind budget: purchase costs AED 2.28m, partly offset by volume AED 563k". Never quote the larger effect alone.
-4. `actions`: exactly **one entry per `decision_candidates` item**, with the same `id`, and no other ids. Write the action as a short instruction for management; you may use the candidate's `impact` figures.
+4. `actions`: exactly **one entry per `decision_candidates` item**, with the same `id`, and no other ids. Write the action as a short instruction for management; you may use the candidate's `impact` figures. Balance sheet candidates (receivables over 90 days, stock near expiry) name the customer or product in `item`: say what to do about it (collect, agree a payment plan, promote or return the stock).
 5. When the package has an `outlook` block: write `outlook` (title, overview, risks_opportunities, sensitivity). The overview's first sentence leads with full-year operating profit (latest estimate vs full-year budget) and its direction must match `outlook.pnl.operating_profit.direction`. The forecast was calculated by code from the YTD trend and the Finance Manager's assumptions; never call it an AI prediction and never forecast anything yourself.
 6. Every section needs a non-empty `title`.
 
@@ -46,7 +46,7 @@ A code checker reads your output before any person sees it. It rejects the whole
 | each driver `text` | 28 |
 | outlook `risks_opportunities` | up to 3 items, 22 each |
 | outlook `sensitivity` | 28 |
-| `actions` | up to 4 items, `action` 16 words each |
+| `actions` | up to 6 items, `action` 16 words each |
 | `data_notes` | up to 3 items, 28 each |
 | `intercompany_note` | 25 |
 | each open question | 30 |
