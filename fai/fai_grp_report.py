@@ -193,6 +193,7 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 [[BS_HC]]
 </section><section class="sec"><h2>8. Receivables, payables and stock</h2>
 <div class="headline">{{ bsv.head.ledgers }}</div>
+{% if c.working_capital and c.working_capital.overview %}<p class="note" style="font-size:10pt">{{ c.working_capital.overview }}</p>{% endif %}
 [[BS_B]]
 {% endif %}
 </section><section class="sec"><h2>{{ 9 if bsv else 8 }}. Eliminations and intercompany</h2>

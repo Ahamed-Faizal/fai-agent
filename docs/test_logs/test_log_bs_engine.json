@@ -124,5 +124,23 @@
     "case": "Head office: books balance, dividends and investment eliminate, group equity = head-office share capital",
     "result": "PASS",
     "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Working-capital commentary: Claude's headlines replace the factual ones in the MIS and BRM view",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Working-capital check: wrong direction, invented days, long titles and a missing section fail",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Working-capital commentary: a number not in the data fails the main checker",
+    "result": "PASS",
+    "detail": ""
   }
 ]

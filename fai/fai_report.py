@@ -241,6 +241,7 @@ TEMPLATE = r"""<!DOCTYPE html>
 {% if bsv %}
 </section><section class="sec"><div class="kicker">5 · Receivables, payables and stock</div>
 <h2>{{ bsv.head.ledgers }}</h2>
+{% if c.working_capital and c.working_capital.overview %}<p class="headline" style="font-size:10.5pt;margin:2px 0 6px">{{ c.working_capital.overview }}</p>{% endif %}
 [[BS_B]]{% endif %}
 
 {% if bsv %}

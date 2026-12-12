@@ -42,7 +42,12 @@ def build_payload(cons: dict) -> dict:
                       for ln, v in lines.items()}
     import fai_decisions as dec
     cands = [{k_: c[k_] for k_ in ("id", "source", "item", "impact", "in_forecast")} for c in dec.group_candidates(cons)]
+    wc = None
+    if cons.get("balance_sheet"):                    # Claude writes the group balance sheet headlines (fai_wc)
+        import fai_wc
+        wc = fai_wc.payload(cons["balance_sheet"])
     return tidy_keys({
+        "working_capital": wc,
         "decision_candidates": cands,
         "group": {"name": cons["header"]["group_name"], "period": f"YTD P{cons['header']['period_to']:02d} "
                   f"FY{cons['header']['fiscal_year']}", "currency": "AED"},

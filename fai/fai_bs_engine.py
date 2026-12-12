@@ -488,7 +488,10 @@ def consolidate(packages: list[dict], group_pnl: dict, short: dict) -> dict | No
     exp_ = {"window_days": NEAR_EXPIRY_DAYS, "total": r2(sum(e["total"] for e in exps)),
             "at_risk_total": r2(sum(e["at_risk_total"] for e in exps)), "batches": sum(e["batches"] for e in exps),
             "share_of_inventory_pct": round(sum(e["total"] for e in exps) / inv_close * 100, 1),
-            "method": exps[0]["method"], "top": top_exp[:TOP_N]}
+            "method": exps[0]["method"], "top": top_exp[:TOP_N],
+            "all": [{**x, "description": f"{x['description']} [{short[p['header']['company_code']]}]"}
+                    for p in packs for x in (p["balance_sheet"]["near_expiry"].get("all")
+                                             or p["balance_sheet"]["near_expiry"]["top"])]}
     hcs = [(p["header"], p["balance_sheet"]["headcount"]) for p in packs]
     em, tot_hc = sum(h["emirati"] for _, h in hcs), sum(h["total"] for _, h in hcs)
     hc_ = {"emirati": em, "expatriate": tot_hc - em, "total": tot_hc, "emirati_pct": round(em / tot_hc * 100, 1),

@@ -178,5 +178,12 @@
     "Sundry Expenses (71190): account without a budget, AED 154k YTD.",
     "Borderline: Still Water 1.5L x12 (MSB-1002) revenue 5.061% behind on the unrounded value; treated as material."
   ],
-  "open_questions": []
+  "open_questions": [],
+  "working_capital": {
+    "position_title": "Cash up AED 2.27m; cash cycle 10 days longer at 45 days",
+    "cash_title": "Operations generated AED 6.19m, 102% of operating profit; capex AED 1.92m",
+    "ledgers_title": "Swift Stop owes AED 548k over 90 days; top 5 customers hold 79%",
+    "stock_title": "AED 172k of stock may expire unsold, mainly Pomegranate Juice (26 days left)",
+    "overview": "Strong cash generation lifted cash by AED 2.27m after a AED 2.00m dividend; collecting Swift Stop's AED 548k and clearing Pomegranate Juice are the priorities."
+  }
 }

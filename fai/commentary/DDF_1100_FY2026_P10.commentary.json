@@ -166,5 +166,12 @@
     "Durum Pasta Penne 500g (DDF-5001): delisted in May; no sales forecast for November and December.",
     "Borderline: Khalas Dates 500g (DDF-1002) gross profit 5.28% and Finance payroll 5.01%; both material on unrounded values."
   ],
-  "open_questions": []
+  "open_questions": [],
+  "working_capital": {
+    "position_title": "Cash up AED 1.36m; stock build lengthens the cash cycle to 68 days",
+    "cash_title": "Operations generated AED 5.01m, 72% of operating profit; AED 3.00m paid as dividend",
+    "ledgers_title": "Saffron Bay holds AED 1.15m of the AED 1.21m over 90 days",
+    "stock_title": "AED 54k of stock may expire unsold, mostly Durum Pasta Penne (34 days left)",
+    "overview": "Cash rose AED 1.36m after a AED 3.00m dividend, but stock and receivables grew faster than sales; collecting Saffron Bay's AED 1.15m is the main lever."
+  }
 }

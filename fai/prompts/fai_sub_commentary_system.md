@@ -55,6 +55,22 @@ How the checker counts: words are text separated by spaces, so `AED 1.47m` is 2 
 
 **"Forecast" always names the measure** (MIS review): write "forecast operating profit", "forecast revenue", "full-year revenue forecast" — never a bare "forecast", and never "X is forecast AED ...". Example: "Forecast operating profit: Mirage Sips AED 4.99m below budget; Dune & Date Foods AED 2.04m below."
 
+## Working capital (balance sheet headlines)
+
+The data package has a `working_capital` block: the financial position, cash flow, working capital days,
+receivables, payables and stock near expiry, calculated by code. Write a `working_capital` object:
+
+- `position_title`: headline for the financial position page: what happened to cash and the cash cycle, and why.
+- `cash_title`: headline for the cash flow: how much cash operations generated and where it went.
+- `ledgers_title`: headline for receivables and payables: the overdue exposure that needs action.
+- `stock_title`: headline for stock near expiry: how much is at risk and where.
+- `overview`: one or two sentences for management linking the points above.
+
+Rules: each title at most 14 words, the overview at most 32. Use only figures in the `working_capital` block
+(amounts as written, days as whole numbers). Say "cash up" only if cash rose, "cycle longer" only if the cash
+conversion cycle rose. No reasons that are not in the data: you may connect facts (for example, the cycle is
+longer because receivable days rose), but do not guess why a customer pays late.
+
 ## Output
 
 Return one JSON object and nothing else (no code fences, no commentary before or after):
@@ -79,6 +95,7 @@ Return one JSON object and nothing else (no code fences, no commentary before or
     "sensitivity": "one line on the sensitivity and its impact"
   },
   "actions": [{"id": "decision candidate id", "action": "short instruction for management"}],
+  "working_capital": {"position_title": "...", "cash_title": "...", "ledgers_title": "...", "stock_title": "...", "overview": "..."},
   "data_notes": ["new, discontinued, unbudgeted, borderline and large-but-not-material items"],
   "open_questions": [{"id": "driver id", "item": "item name", "question": "specific question for the Finance Manager"}]
 }

@@ -210,6 +210,9 @@ def build_payload(res: dict, fm_reasons: dict | None = None) -> dict:
             drv["below_materiality"] = True
             payload["drivers"][area_key]["top"].append(drv)
     payload["largest_moves_not_material"] = lnm      # kept empty for older checkers: such moves are drivers now
+    if res.get("balance_sheet"):                     # Claude writes the balance sheet headlines (fai_wc)
+        import fai_wc
+        payload["working_capital"] = fai_wc.payload(res["balance_sheet"])
     return tidy_keys(payload)
 
 

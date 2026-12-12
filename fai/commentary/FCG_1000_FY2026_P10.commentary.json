@@ -122,5 +122,12 @@
       "id": "G-EXP",
       "action": "Clear the AED 226k of stock at risk of expiry through promotions or returns"
     }
-  ]
+  ],
+  "working_capital": {
+    "position_title": "Group cash up AED 3.95m to AED 16.37m; cash cycle 11 days longer",
+    "cash_title": "Operations generated AED 6.52m, 80% of operating profit; capex AED 2.57m",
+    "ledgers_title": "AED 2.04m is over 90 days, AED 1.40m of it at Saffron Bay",
+    "stock_title": "AED 226k of stock may expire unsold, led by Pomegranate Juice at Mirage Sips",
+    "overview": "Cash rose AED 3.95m, but receivable and inventory days both lengthened; collecting Saffron Bay's AED 1.40m and clearing short-dated stock would release cash."
+  }
 }

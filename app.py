@@ -761,6 +761,8 @@ def balance_sheet_ui(bs, com=None, key="bs"):
             col.caption(t["sub"])
     for k in ("position", "cash", "ledgers", "stock"):
         st.markdown(f"- {v['head'][k]}")
+    if (com or {}).get("working_capital", {}).get("overview"):
+        st.caption("Claude's overview (checked against the figures): " + com["working_capital"]["overview"])
     t1, t2, t3, t4, t5, t6 = st.tabs(["Financial position", "Cash flow", "Working capital days", "Receivables",
                                       "Payables", "Stock near expiry"])
 

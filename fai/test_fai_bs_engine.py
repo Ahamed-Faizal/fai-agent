@@ -290,6 +290,46 @@ def _():
     assert CONS["pnl"]["entities"]["1000"]["operating_result"]["actual"] == -4_908_000
 
 
+@case("Working-capital commentary: Claude's headlines replace the factual ones in the MIS and BRM view")
+def _():
+    import fai_bs_view
+    import fai_pipeline as P
+    bs = RUN[DDF.name]["balance_sheet"]
+    com = P.demo_commentary(1100)
+    v = fai_bs_view.view(bs, com)
+    assert v["head"]["position"] == com["working_capital"]["position_title"]
+    assert v["head"]["stock"].startswith("AED 54k of stock may expire unsold")
+    assert fai_bs_view.view(bs, None)["head"]["position"].startswith("Cash up AED 1.36m")   # fallback: facts
+
+
+@case("Working-capital check: wrong direction, invented days, long titles and a missing section fail", "Challenging")
+def _():
+    import fai_wc
+    import fai_pipeline as P
+    facts = fai_wc.payload(RUN[DDF.name]["balance_sheet"])
+    good = P.demo_commentary(1100)["working_capital"]
+    assert fai_wc.check(good, facts) == []
+    rules = lambda w: {e["rule"] for e in fai_wc.check({**good, **w}, facts)}   # noqa: E731
+    assert "direction" in rules({"position_title": "Cash down AED 1.36m to AED 6.58m"})
+    assert "direction" in rules({"position_title": "Cash up AED 1.36m; the cash cycle is shorter at 68 days"})
+    assert "number_not_in_data" in rules({"ledgers_title": "Saffron Bay owes AED 1.15m over 120 days"})
+    assert "too_long" in rules({"cash_title": " ".join(["word"] * 15)})
+    assert "missing_section" in rules({"overview": ""})
+    assert fai_wc.check(None, facts)[0]["rule"] == "missing_section"
+
+
+@case("Working-capital commentary: a number not in the data fails the main checker", "Challenging")
+def _():
+    import fai_pipeline as P
+    prep = P.prepare_sub(DDF, P.demo_assumptions(1100, 1), 1)
+    com = P.demo_commentary(1100)
+    com = {**com, "working_capital": {**com["working_capital"],
+                                      "cash_title": "Operations generated AED 5.10m, 72% of operating profit"}}
+    out = P.sub_commentary(prep, client=None, demo=com)
+    assert out["status"] != "PASS"
+    assert any(e["rule"] == "number_not_in_data" and "working_capital" in e["where"] for e in out["check"]["errors"])
+
+
 if __name__ == "__main__":
     w = max(len(r[1]) for r in results)
     for kind, name, status, detail in results:

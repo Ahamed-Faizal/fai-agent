@@ -120,6 +120,8 @@ def _texts(c: dict):
     yield "outlook.sensitivity", ol.get("sensitivity", ""), None
     for i, a in enumerate(c.get("actions", [])):
         yield f"actions[{i}].action", a.get("action", ""), None
+    import fai_wc
+    yield from fai_wc.texts(c)
 
 
 # Word limits keep the report crisp for C-suite readers (CFO feedback, Nov 2026)
@@ -294,6 +296,9 @@ def check(commentary: dict, payload: dict) -> dict:
                            "detail": f"{a['item']} must be explained"})
 
     errors += length_errors(commentary, list(_texts(commentary)))
+    if payload.get("working_capital"):            # balance sheet headlines (fai_wc)
+        import fai_wc
+        errors += fai_wc.check(commentary.get("working_capital"), payload["working_capital"])
     # decisions: only rule-based candidates, each one worded once
     cand = {x["id"] for x in payload.get("decision_candidates", [])}
     got = [a.get("id") for a in commentary.get("actions", [])]
@@ -359,9 +364,12 @@ def check_numbers(commentary: dict, payload: dict) -> dict:
                 if not _in(_num(mt.group(1)), allowed[unit], tol):
                     errors.append({"rule": "number_not_in_data", "where": loc,
                                    "detail": f"'{mt.group(0)}' is not in the data package"})
-    texts = [(loc, t, None) for loc, t in strings(commentary)]
+    texts = [(loc, t, None) for loc, t in strings(commentary) if not loc.startswith("working_capital.")]
     errors += length_errors(commentary, texts)
-    errors += style_errors(texts)
+    errors += style_errors(texts + list(__import__("fai_wc").texts(commentary)))
+    if payload.get("working_capital"):            # balance sheet headlines (fai_wc), own word limits
+        import fai_wc
+        errors += fai_wc.check(commentary.get("working_capital"), payload["working_capital"])
     cand = {x["id"] for x in payload.get("decision_candidates", [])}
     got = [a.get("id") for a in commentary.get("actions", [])]
     errors += [{"rule": "decision_not_in_rules", "where": "actions", "detail": f"{a!r} is not a rule-based candidate"}
