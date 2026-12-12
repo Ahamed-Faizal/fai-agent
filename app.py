@@ -202,11 +202,18 @@ def get_client(api_key: str):
     return llm.make_client(api_key)
 
 
+def live_calls_used() -> int:
+    """Commentary calls this session. Ask FAI and the short Arabic translations (about USD 0.008 each) do not
+    count, so a judge can run the full close at least twice."""
+    return sum(1 for c in S()["llm_calls"]
+               if not c["task"].startswith("Ask FAI") and not c["task"].endswith("Arabic summary"))
+
+
 def live_client():
     """Claude client when live mode is on and the session still has call budget, else None (demo)."""
     if st.session_state.get("mode", "Demo") != "Live Claude":
         return None
-    if sum(1 for c in S()["llm_calls"] if not c["task"].startswith("Ask FAI")) + 2 > MAX_LIVE_CALLS:
+    if live_calls_used() + 2 > MAX_LIVE_CALLS:
         st.warning(f"This session has used its {MAX_LIVE_CALLS} live Claude calls. Using demo commentary.")
         return None
     return get_client(secret("ANTHROPIC_API_KEY"))
@@ -274,7 +281,7 @@ def sidebar():
             st.radio("Mode", ["Live Claude", "Demo"], key="mode", label_visibility="collapsed",
                      help="Live Claude writes the commentary now. Demo uses commentary written earlier by Claude "
                           "for this synthetic data. Both go through the same guardrail checker.")
-            used = sum(1 for c in S()["llm_calls"] if not c["task"].startswith("Ask FAI"))
+            used = live_calls_used()
             st.caption(f"Model `{secret('FAI_MODEL', llm.DEFAULT_MODEL)}` · effort "
                        f"`{secret('FAI_EFFORT', llm.DEFAULT_EFFORT)}` · live calls this session: "
                        f"{used}/{MAX_LIVE_CALLS}")

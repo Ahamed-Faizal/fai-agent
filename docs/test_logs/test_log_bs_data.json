@@ -1,0 +1,50 @@
+[
+  {
+    "type": "Standard",
+    "case": "All reasonableness checks pass: DDF_1100_ERP_Extract_FY2026_P10.xlsx",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "All reasonableness checks pass: MSF_1200_ERP_Extract_FY2026_P10.xlsx",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "All reasonableness checks pass: MSF_1200_ERP_Extract_FY2026_P10_v2.xlsx",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Review 7 Dec: receivables 0-30 days above October sales are caught",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Payables 31-60 days above September purchases are caught",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "A ledger row whose buckets do not add to its balance is caught",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Emirati share is between 20% and 25% in each company and the group",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Mirage Sips v1 and v2 close with the same cash (misposting only moves the 45k)",
+    "result": "PASS",
+    "detail": ""
+  }
+]

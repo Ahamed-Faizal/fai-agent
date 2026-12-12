@@ -1,0 +1,128 @@
+[
+  {
+    "type": "Standard",
+    "case": "All 15 balance sheet checks pass and the run is not blocked: DDF_1100_ERP_Extract_FY2026_P10.xlsx",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "All 15 balance sheet checks pass and the run is not blocked: MSF_1200_ERP_Extract_FY2026_P10.xlsx",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "All 15 balance sheet checks pass and the run is not blocked: MSF_1200_ERP_Extract_FY2026_P10_v2.xlsx",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "A P&L-only extract still runs (balance sheet sheets are optional)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "An out-of-balance closing balance sheet blocks the run",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Review 7 Dec: a ledger that ties but ages 0-30 days above October sales is blocked",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Profit for the period that differs from the P&L fails BS-3",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Too much stock of one product is a warning, not a block",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Cash flow: operating profit + depreciation + EOSB - working capital = cash from operations",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Working-capital days recomputed by hand (YTD x 304, opening FY2025 x 365)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Top 5 receivables and payables exclude the 'Other ...' bucket and add up their ageing",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Near expiry: value at risk = stock not sold before expiry at the YTD daily rate (pasta by hand)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Headcount: Emirati share 21.8% (Dune & Date) and 22.9% (Mirage Sips)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Decisions come from rules: over-90 receivables and stock at risk",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Mirage Sips v1 and v2 give the same balance sheet dashboard",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Group balance sheet: 4 checks pass and intercompany balances eliminate in full",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Group cash = subsidiaries + head office; receivables = subsidiaries (IC excluded)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Group top customers merge across companies: Saffron Bay is one customer of both",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Reports: MIS and BRM include the balance sheet pages for a subsidiary and the group",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Group MIS review 10 Dec: tiles, Group CFO decisions, material G&A only, reasons in driver text",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Head office: books balance, dividends and investment eliminate, group equity = head-office share capital",
+    "result": "PASS",
+    "detail": ""
+  }
+]

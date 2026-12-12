@@ -37,7 +37,7 @@
   },
   {
     "type": "Standard",
-    "case": "Goal-seek works for the whole group",
+    "case": "Goal-seek works for the whole group (head-office costs included: gap AED 7.14m)",
     "result": "PASS",
     "detail": ""
   },
@@ -68,6 +68,90 @@
   {
     "type": "Challenging",
     "case": "House style applies to answers too ('operating result', pts)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Live run 10 Dec: the head office is an entity (P&L as costs, accounts with full-year view)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Live run 10 Dec: item detail answers 'full-year forecast for rent'",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Group what-if includes head-office costs in the latest estimate",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Live run 10 Dec: 'not in the approved forecast' passes; a forecast figure without its measure fails",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Live run 10 Dec (log 6): group rent gives each company and a total added up in code",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Live run 10 Dec (log 6): the five withheld answers pass the forecast wording rule now",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Live run 10 Dec (log 7): Ask FAI answers balance sheet questions (largest receivable, ageing, expiry)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Live run 10 Dec (log 7): 'forecast rent expense' names its measure; a bare forecast figure still fails",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Scenarios start from a chosen month: a December price rise is worth about half of Nov-Dec",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Live run 10 Dec (log 8): group G&A lookups follow the group chart of accounts",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Live run 10 Dec (log 8): +10% profit goal, Emiratis by company, dates are not forecast figures",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Live run 10 Dec (log 9): category margin and a sell-faster stock scenario, both worked out in code",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Live run 11 Dec (log 10): overdue balances by credit terms; revenue after a scenario; readable amounts",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Live run 11 Dec (log 11): the measure named in the sentence before counts; a bare figure still fails",
     "result": "PASS",
     "detail": ""
   }

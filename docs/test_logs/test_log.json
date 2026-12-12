@@ -229,7 +229,19 @@
   },
   {
     "type": "Challenging",
-    "case": "CFO rule: large move below 5% (Sales & Marketing AED 165k) must be mentioned",
+    "case": "MIS review 9 Dec: the largest payroll move (Sales & Marketing AED 165k, 3.0%) needs its own commentary",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "MIS review 9 Dec: a bridge effect larger than the total needs the total (AED 2.28m vs AED 1.56m)",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "A bridge effect quoted with its total passes",
     "result": "PASS",
     "detail": ""
   },
@@ -254,6 +266,30 @@
   {
     "type": "Standard",
     "case": "Live run 6 Dec: a borderline note may quote the unrounded % that decides materiality",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Live run 7 Dec: an offsetting adverse effect after the opening clause is not a contradiction",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "A favourable driver described as adverse in its opening clause is still caught",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "MIS review 10 Dec: a bare 'forecast' without the measure is rejected",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "MIS review 10 Dec: 'X is forecast AED ...' is rejected; 'forecast operating profit' passes",
     "result": "PASS",
     "detail": ""
   }

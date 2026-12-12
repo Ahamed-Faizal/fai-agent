@@ -1,0 +1,56 @@
+[
+  {
+    "type": "Standard",
+    "case": "Send posts to Resend with sender, recipient, reply-to, attachment and bearer key",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Invalid addresses are refused before any request",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "API errors and network failures come back as messages, never exceptions",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Without the Resend secrets email approvals stay off",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Tokens are single-use: a second click cannot change the decision",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Unknown and expired tokens are refused",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Send back needs a comment",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Limits: 5 emails per session, 50 per day across the app",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "Approval email: buttons carry the token, open FAI to confirm, and escape user text",
+    "result": "PASS",
+    "detail": ""
+  }
+]

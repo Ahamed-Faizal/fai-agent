@@ -118,5 +118,11 @@
     "case": "Approving a pack that is not pending approval is refused",
     "result": "PASS",
     "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Live run 10 Dec: a headline whose second clause is about revenue is not a contradiction",
+    "result": "PASS",
+    "detail": ""
   }
 ]
