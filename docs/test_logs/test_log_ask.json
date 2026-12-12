@@ -154,5 +154,11 @@
     "case": "Live run 11 Dec (log 11): the measure named in the sentence before counts; a bare figure still fails",
     "result": "PASS",
     "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Live run 12 Dec (log 12): the group outlook shows head-office costs as costs, not profit",
+    "result": "PASS",
+    "detail": ""
   }
 ]

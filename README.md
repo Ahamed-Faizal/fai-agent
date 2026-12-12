@@ -65,13 +65,13 @@ python test_fai_bs_data.py        #  8 tests – synthetic balance sheet data
 python test_fai_bs_engine.py      # 24 tests – balance sheet engine and group balance sheet
 python test_fai_forecast.py       # 16 tests – forecast and back-test
 python test_fai_grp_agent.py      # 21 tests – group review, query emails, consolidation
-python test_fai_ask.py            # 26 tests – Ask FAI tools and answer checks
+python test_fai_ask.py            # 27 tests – Ask FAI tools and answer checks
 python test_fai_mail.py           #  9 tests – approval emails
 python test_fai_arabic.py         #  7 tests – Arabic summary and Arabic answers
 python scenario_month_end.py      # the two-round month-end scenario
 ```
 
-160 tests, no network needed (Claude and email are mocked).
+161 tests, no network needed (Claude and email are mocked).
 
 ## Run it yourself
 

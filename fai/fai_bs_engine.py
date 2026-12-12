@@ -308,7 +308,9 @@ def decision_candidates(ledger: pd.DataFrame, exp: dict) -> list[dict]:
     if late:
         out.append({"id": "AR90", "source": "Receivables over 90 days",
                     "item": ", ".join(f"{x['name']} {aed(x['ageing']['over_90'])}" for x in late),
-                    "impact": f"{aed(sum(x['ageing']['over_90'] for x in late))} cash overdue more than 90 days",
+                    # live run 12 Dec: say these are the named customers, not all receivables over 90 days
+                    "impact": f"{aed(sum(x['ageing']['over_90'] for x in late))} over 90 days at the customers named "
+                              f"(all customers: {aed(float(ledger.OVER_90_AED.sum()))})",
                     "in_forecast": "n/a (balance sheet)", "owner": "Commercial / Credit control"})
     risky = [x for x in exp["top"] if x["at_risk"] >= MIN_RISK_LISTED]
     if exp["at_risk_total"] >= AT_RISK_DECISION_AED:
@@ -505,7 +507,8 @@ def consolidate(packages: list[dict], group_pnl: dict, short: dict) -> dict | No
     if late:
         dec.append({"id": "G-AR90", "source": "Receivables over 90 days",
                     "item": ", ".join(f"{x['name']} {aed(x['ageing']['over_90'])} ({x['entities']})" for x in late),
-                    "impact": f"{aed(sum(x['ageing']['over_90'] for x in late))} cash overdue more than 90 days",
+                    "impact": f"{aed(sum(x['ageing']['over_90'] for x in late))} over 90 days at the customers named "
+                              f"(all customers: {aed(ar['ageing_total']['over_90'])})",
                     "in_forecast": "n/a (balance sheet)", "owner": "Group CFO / Commercial"})
     if exp_["at_risk_total"] >= AT_RISK_DECISION_AED:
         dec.append({"id": "G-EXP", "source": "Stock near expiry",

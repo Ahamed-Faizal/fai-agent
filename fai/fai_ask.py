@@ -374,6 +374,22 @@ def t_item(d: Data, entity, query, **_):
     return out
 
 
+def _entity_outlook(e: dict) -> dict:
+    """One company's full-year line in the group outlook. The head office has no sales: its line is a cost, shown
+    as such (live run 12 Dec: it was quoted as 'Head office: AED 5.87m' operating profit)."""
+    r = e["operating_result"]
+    if str(e.get("entity_code")) == "1000" or "head office" in e["entity_name"].lower() or r["latest_estimate"] < 0:
+        return {"entity": e["entity_name"], "head_office_costs_latest_estimate": _A(r["latest_estimate"]),
+                "head_office_costs_full_year_budget": _A(r["fy_budget"]),
+                "costs_vs_budget": (f"{_A(r['le_vs_budget'])} over budget" if r["le_vs_budget"] < 0 else
+                                    f"{_A(r['le_vs_budget'])} under budget"),
+                "note": "Head-office costs (an operating loss), not a profit; they reduce group operating profit."}
+    return {"entity": e["entity_name"], "operating_profit_latest_estimate": _A(r["latest_estimate"]),
+            "full_year_budget": _A(r["fy_budget"]), "vs_budget": _V(r["le_vs_budget"]),
+            "sensitivity": (e.get("sensitivity") or {}).get("name"),
+            "sensitivity_operating_profit": _V((e.get("sensitivity") or {}).get("impact", {}).get("operating_result"))}
+
+
 def t_outlook(d: Data, entity, **_):
     code = d.entity(entity)
     if code == "group":
@@ -385,14 +401,7 @@ def t_outlook(d: Data, entity, **_):
                 "lines": {lab: {"latest_estimate": _A(g[k]["latest_estimate"]), "full_year_budget": _A(g[k]["fy_budget"]),
                                 "vs_budget": _V(g[k]["le_vs_budget"]), "vs_budget_pct": _P(g[k]["le_vs_budget_pct"])}
                           for k, lab, _s in LINES},
-                "by_subsidiary": [{"entity": e["entity_name"],
-                                   "operating_profit_latest_estimate": _A(e["operating_result"]["latest_estimate"]),
-                                   "full_year_budget": _A(e["operating_result"]["fy_budget"]),
-                                   "vs_budget": _V(e["operating_result"]["le_vs_budget"]),
-                                   "sensitivity": (e.get("sensitivity") or {}).get("name"),
-                                   "sensitivity_operating_profit": _V((e.get("sensitivity") or {}).get("impact", {})
-                                                                      .get("operating_result"))}
-                                  for e in o["entities"]],
+                "by_subsidiary": [_entity_outlook(e) for e in o["entities"]],
                 "sensitivities_total_operating_profit": _V(o.get("sensitivities_total_op"))}
     p = d.pack(code)
     f = p["forecast"]

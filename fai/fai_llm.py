@@ -76,9 +76,12 @@ STYLE_RULES = {"too_long", "too_many_items", "unit_style", "terminology", "plain
 def _first_messages(kind: str, payload: dict) -> list:
     task = ("Write the commentary for this subsidiary's YTD MIS/BRM report." if kind == "sub"
             else "Write the commentary for the consolidated group YTD MIS/BRM report.")
+    must = (" The JSON must include the `working_capital` object (balance sheet headlines and overview); a reply "
+            "without it is rejected." if payload.get("working_capital") else "")
     return [{"role": "user", "content": f"{task} Use only the figures in the data package. "
-             "Return JSON only, in the schema from your instructions.\n\n<data_package>\n"
-             + json.dumps(payload, indent=1, ensure_ascii=False) + "\n</data_package>"}]
+             "Return JSON only, in the schema from your instructions." + must + "\n\n<data_package>\n"
+             + json.dumps(payload, indent=1, ensure_ascii=False) + "\n</data_package>\n\nChecklist before you "
+             "answer: every key of the schema is present" + (", including working_capital" if must else "") + "."}]
 
 
 def _fix_request(errors: list) -> dict:

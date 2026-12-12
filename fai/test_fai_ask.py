@@ -315,6 +315,18 @@ def _():
     assert A.check_answer("The full-year forecast is AED 9.99m.", [{"x": "AED 9.21m"}])["status"] == "FAIL"
 
 
+@case("Live run 12 Dec (log 12): the group outlook shows head-office costs as costs, not profit", "Challenging")
+def _():
+    rows = A.run_tool(D, "full_year_outlook", {"entity": "group"})["result"]["by_subsidiary"]
+    hq = next(r for r in rows if r["entity"] == "Head office")
+    assert "operating_profit_latest_estimate" not in hq
+    assert hq["head_office_costs_latest_estimate"] == "AED 5.87m" and hq["costs_vs_budget"] == "AED 108k over budget"
+    ddf = next(r for r in rows if r["entity"] == "Dune & Date Foods")
+    assert ddf["operating_profit_latest_estimate"] == "AED 8.57m"
+    flag = A.run_tool(D, "balance_sheet", {"entity": "group"})["result"]["flags"][0]["impact"]
+    assert flag == "AED 1.94m over 90 days at the customers named (all customers: AED 2.04m)"
+
+
 if __name__ == "__main__":
     w = max(len(r[1]) for r in results)
     for kind, name, status, detail in results:
