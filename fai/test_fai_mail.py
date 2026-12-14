@@ -119,6 +119,24 @@ def _():
     assert "Synthetic demo data" in h and "Synthetic demo data" in t
 
 
+@case("FM request 14 Dec: the approval email carries the MIS report and the BRM deck")
+def _():
+    import tempfile
+    import fai_pipeline as PL
+    d = Path(tempfile.mkdtemp())
+    for n in ("Co - MIS Oct-2026.pdf", "Co - MIS Oct-2026.html", "Co - BRM Oct-2026.pptx"):
+        (d / n).write_bytes(b"x")
+    files = {"mis_pdf": d / "Co - MIS Oct-2026.pdf", "mis_html": d / "Co - MIS Oct-2026.html",
+             "brm_pptx": d / "Co - BRM Oct-2026.pptx"}
+    att, names = PL.pack_attachments(files)
+    assert [n for n, _ in att] == ["Co - MIS Oct-2026.pdf", "Co - BRM Oct-2026.pptx"] and names == "MIS report and BRM deck"
+    att, names = PL.pack_attachments({"mis_html": files["mis_html"], "brm_pptx": files["brm_pptx"]})
+    assert [n for n, _ in att] == ["Co - MIS Oct-2026.html", "Co - BRM Oct-2026.pptx"], "HTML stands in for no PDF"
+    f = Fake()
+    M.send(CFG, "fm@example.org", "Subject", "<p>x</p>", "x", att, "tok-2", transport=f)
+    assert [a["filename"] for a in f.calls[0][1]["attachments"]] == ["Co - MIS Oct-2026.html", "Co - BRM Oct-2026.pptx"]
+
+
 if __name__ == "__main__":
     w = max(len(r[1]) for r in results)
     for kind, name, status, detail in results:

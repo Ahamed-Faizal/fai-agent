@@ -844,7 +844,7 @@ def page_sub():
     if pk and pk["header"]["status"] == "Pending approval":
         v = pk["header"]["report_version"]
         if f"pack-{code}-v{v}" in mail_slots():
-            st.success(f"FAI sent v{v} to the Finance Manager: approval email with the MIS report attached went to "
+            st.success(f"FAI sent v{v} to the Finance Manager: approval email with the MIS report and BRM deck attached went to "
                        f"{st.session_state.mail_to}. Approve or send back from the email.")
         else:
             st.success(f"FAI sent v{v} to the Finance Manager for approval. The MIS report and BRM deck are ready "
@@ -1075,12 +1075,13 @@ def page_fm():
 
 
 def _email_pack_request(code, slot):
-    """Finance Manager approval by email: summary, the MIS PDF attached, Approve / Send back buttons."""
+    """Finance Manager approval by email: summary, the MIS report and BRM deck attached, Approve / Send back
+    buttons."""
     s = S()
     pkg = s["packs"][code]
     h, p = pkg["header"], pkg["pnl_summary"]
     if code not in s["files"]:
-        with st.spinner("Building the MIS report to attach…"):
+        with st.spinner("Building the MIS report and BRM deck to attach…"):
             s["files"][code] = {k: str(v) for k, v in
                                 P.render_sub(pkg, Path(s["workdir"]) / f"{code}_v{h['report_version']}").items()}
     rows = [("Company", f"{h['company_name']} · report v{h['report_version']}"), ("Period", P.PERIOD)]
@@ -1094,15 +1095,13 @@ def _email_pack_request(code, slot):
     chk = pkg.get("commentary_check") or {}
     rows.append(("Commentary check", f"{chk.get('status', '–')} · {chk.get('numbers_checked', 0)} numbers traced"))
     rows.append(("Headline", pkg["commentary"]["executive_summary"]["headline"]))
-    att = []
-    pdf = s["files"][code].get("mis_pdf")
-    if pdf and Path(pdf).exists():
-        att.append((Path(pdf).name, Path(pdf).read_bytes()))
+    att, names = P.pack_attachments(s["files"][code])
     request_approval(slot, "pack", f"{code}-v{h['report_version']}", P.ENTITIES[code]["fm"],
                      f"{h['company_name']} – month-end pack v{h['report_version']}",
                      "FAI Sub. Agent has prepared the month-end pack. Numbers are calculated by code and the "
-                     "commentary has passed the guardrail check. Please review the attached MIS report"
-                     + (" (attached)." if att else "."), rows, att)
+                     "commentary has passed the guardrail check. "
+                     + (f"Please review the attached {names}, then approve or send it back." if att else
+                        "Please review the pack in FAI, then approve or send it back."), rows, att)
 
 
 def _apply_pack_decision(code, it):

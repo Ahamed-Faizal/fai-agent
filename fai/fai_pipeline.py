@@ -279,6 +279,18 @@ def render_sub(pkg: dict, outdir: Path, pdf: bool = True) -> dict:
     return files
 
 
+def pack_attachments(files: dict) -> tuple[list[tuple[str, bytes]], str]:
+    """What the Finance Manager's approval email carries: the MIS report (PDF, or the HTML when no PDF could be
+    made) and the BRM deck (PowerPoint). Returns ([(file name, bytes)], 'MIS report and BRM deck')."""
+    att, labels = [], []
+    for keys, label in ((("mis_pdf", "mis_html"), "MIS report"), (("brm_pptx",), "BRM deck")):
+        f = next((Path(files[k]) for k in keys if files.get(k) and Path(files[k]).exists()), None)
+        if f:
+            att.append((f.name, f.read_bytes()))
+            labels.append(label)
+    return att, " and ".join(labels)
+
+
 # ---------------------------------------------------------------- FAI Grp. Agent
 def group_review(packages: list[dict], previous: dict | None = None) -> dict:
     rev = plain(grp.review(packages, mapping()))
