@@ -458,6 +458,71 @@ def _():
     assert "vague_forecast" in rules(mutate(bad)) and "vague_forecast" not in rules(mutate(good))
 
 
+# ------------------------------------------------------------ the Finance Manager explains before Claude writes
+import fai_pipeline as PL  # noqa: E402
+
+
+def _fm_rows(code=1100, v=1):
+    ex = PL.DATA / PL.ENTITIES[code]["versions"][v]["extract"]
+    return ex, PL.reasons_request(ex, PL.demo_assumptions(code, v))
+
+
+@case("FM review 14 Dec: FAI asks the Finance Manager about every top driver and always-explain item", "Standard")
+def _():
+    for code, res in ((1100, R_DDF), (1200, R_MSF)):
+        _, req = _fm_rows(code)
+        ids = {r["id"] for r in req["rows"]}
+        want = {t["id"] for k in ("revenue_by_sku", "gross_profit_by_sku", "ga_by_account", "payroll_by_dept")
+                for t in res["drivers"][k]["top_drivers"]} | {a["id"] for a in res["always_explain"]}
+        assert want <= ids, want - ids
+        assert all(r["reason"] for r in req["rows"]), "sample answers prefilled"
+    _, req = _fm_rows(1100)
+    medjool = next(r for r in req["rows"] if r["id"] == "DDF-1001")
+    assert medjool["why"] == "Revenue AED 1.90m ahead of budget; Gross profit AED 579k ahead of budget", medjool["why"]
+
+
+@case("FM review 14 Dec: the submitted answers are stamped and travel into the pack", "Standard")
+def _():
+    ex, req = _fm_rows(1100)
+    ans = PL.fm_answers(req["rows"], "Finance Manager, Dune & Date Foods", "2026-12-14T06:32:00+00:00",
+                        req["sensitivity"])
+    prep = PL.prepare_sub(ex, ans, 1)
+    assert prep["fm_input"]["by"] == "Finance Manager, Dune & Date Foods"
+    assert prep["fm_input"]["reasons_given"] == prep["fm_input"]["items"] == len(req["rows"])
+    pkg = PL.submit(prep, PL.demo_commentary(1100))
+    assert pkg["fm_input"]["at"] == "2026-12-14T06:32:00+00:00" and pkg["commentary_check"]["status"] == "PASS"
+    html = __import__("fai_report").build(pkg, pkg["commentary"], pkg["commentary_check"], pkg.get("backtest"))
+    assert "Who did what:" in html and "submitted 14 Dec 2026 06:32 UTC" in html, "MIS names who gave the reasons"
+    assert "Reasons and forecast methods from the Finance Manager" in html
+
+
+@case("FM review 14 Dec: a reason left blank reaches Claude as no reason, so the driver must be 'to confirm'",
+      "Challenging")
+def _():
+    ex, req = _fm_rows(1100)
+    rows = [dict(r, reason="") if r["id"] == "DDF-2001" else r for r in req["rows"]]
+    ans = PL.fm_answers(rows, "Finance Manager, Dune & Date Foods", "2026-12-14T06:32:00+00:00")
+    assert ans["fm_input"]["reasons_given"] == len(rows) - 1
+    prep = PL.prepare_sub(ex, ans, 1)
+    assert "DDF-2001" not in prep["reasons"]
+    rev = [d for d in prep["payload"]["drivers"]["revenue"]["top"] if d["id"] == "DDF-2001"][0]
+    assert rev["fm_reason"] is None
+    out = PL.sub_commentary(prep, demo=PL.demo_commentary(1100))   # demo text still claims the FM's reason
+    assert any(e["rule"] == "reason_status" or "fm_supplied" in e["detail"] for e in out["check"]["errors"])
+
+
+@case("FM review 14 Dec: the Finance Manager's forecast method drives the forecast; a misfit is refused", "Challenging")
+def _():
+    ex, req = _fm_rows(1100)
+    base = PL.prepare_sub(ex, PL.fm_answers(req["rows"], "FM", "2026-12-14T06:32:00+00:00"), 1)
+    rows = [dict(r, assumption={"type": "trend"}) if r["id"] == "610500" else r for r in req["rows"]]
+    alt = PL.prepare_sub(ex, PL.fm_answers(rows, "FM", "2026-12-14T06:32:00+00:00"), 1)
+    ga = lambda p: p["forecast"]["pnl"]["ga_expenses"]["forecast"]  # noqa: E731
+    assert abs(ga(base) - ga(alt)) > 1000, "changing the method changes the G&A forecast"
+    assert PL.method_allowed({"type": "trend"}, "ga") and not PL.method_allowed({"type": "no_overtime"}, "sku")
+    assert not PL.method_allowed({"type": "budget"}, "payroll")
+
+
 if __name__ == "__main__":
     w = max(len(r[1]) for r in results)
     for kind, name, status, detail in results:

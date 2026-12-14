@@ -12,9 +12,9 @@ An AI agent that runs the month-end FP&A close for a multi-entity group: from th
 
 1. Open the app. On **page 1**, open *Demo files* and download the three synthetic ERP extracts.
 2. Optional: in the sidebar, enter your email address and tick *Send me the approval emails* – you then approve from your inbox, as each Finance Manager would.
-3. **Drop the Dune & Date Foods and Mirage Sips v1 files** into the upload box. The upload is the trigger: FAI reads which company each file belongs to and runs both at the same time.
+3. **Drop the Dune & Date Foods and Mirage Sips v1 files** into the upload box. The upload is the trigger: FAI reads which company each file belongs to, calculates the variances and asks each Finance Manager for the reasons and forecast methods (sample answers are filled in). Submit both, and Claude writes both packs at the same time.
 4. Approve both packs (email link or page 2). The group review starts by itself, finds 2 discrepancies at Mirage Sips, blocks consolidation and drafts a query email; approve it.
-5. **Drop the Mirage Sips v2 file** (the corrected extract) and approve it. The review re-runs by itself, comes back clean, and FAI consolidates and builds the group MIS and BRM.
+5. **Drop the Mirage Sips v2 file** (the corrected extract), submit the Finance Manager's reasons and approve it. The review re-runs by itself, comes back clean, and FAI consolidates and builds the group MIS and BRM.
 6. On **page 5, Ask FAI**, ask the CFO's questions in English or Arabic – for example *"What if rice costs rise another 10% from December?"* or *"لماذا الربح التشغيلي للمجموعة أقل من الموازنة؟"*
 7. **Page 6** shows the execution log: every step, approval, email and Claude call with its tokens, cost and time.
 
@@ -24,7 +24,8 @@ An AI agent that runs the month-end FP&A close for a multi-entity group: from th
 |---|---|---|
 | 1 | Finance team | Drops the month-end ERP extracts into FAI. |
 | 2 | FAI Sub. Agent (code) | 22 validation checks (7 P&L, 15 balance sheet); YTD variances, price/volume/mix and GP bridges, materiality (5% AND AED 50k), top 5 drivers; balance sheet, cash flow, working capital days, ageing, stock near expiry; Nov–Dec forecast with a sensitivity; rule-based decision candidates. |
-| 3 | Claude + checker | Claude writes the commentary from the calculated numbers and the Finance Manager's reasons only, all subsidiaries at once. A code checker rejects any number, direction word, unit style or decision not in the data; one rewrite, then a person decides. |
+| 2a | Subsidiary FM | Explains each material variance and picks the forecast method for it, on a screen FAI fills from its calculations. Claude waits for these answers. |
+| 3 | Claude + checker | Claude writes the commentary from the calculated numbers and the Finance Manager's reasons only, all subsidiaries at once. A driver with no reason is shown as "no reason given by the Finance Manager – to confirm"; the MIS and BRM say who gave the reasons and when. A code checker rejects any number, direction word, unit style or decision not in the data; one rewrite, then a person decides. |
 | 4 | Claude + checker | Claude translates the executive summary into Arabic with a fixed glossary; code confirms every number matches the English, or the pack goes ahead in English only. |
 | 5 | Subsidiary FM | Approves or sends back the pack from an email link or in the app (3 send-backs escalate to the Group FM). |
 | 6 | FAI Grp. Agent | Starts when the last pack is approved. Checks G1–G6 (approval, consistency, tie-outs, commentary re-check, GL mapping, intercompany at invoice level) and drafts query emails. |
@@ -60,7 +61,7 @@ docs/test_logs/        Test and back-test results
 
 ```bash
 cd fai
-python test_fai_sub_engine.py     # 49 tests – subsidiary engine, checker, workflow
+python test_fai_sub_engine.py     # 53 tests – subsidiary engine, checker, workflow, Finance Manager reasons
 python test_fai_bs_data.py        #  8 tests – synthetic balance sheet data
 python test_fai_bs_engine.py      # 24 tests – balance sheet engine and group balance sheet
 python test_fai_forecast.py       # 16 tests – forecast and back-test
@@ -71,7 +72,7 @@ python test_fai_arabic.py         #  7 tests – Arabic summary and Arabic answe
 python scenario_month_end.py      # the two-round month-end scenario
 ```
 
-161 tests, no network needed (Claude and email are mocked).
+165 tests, no network needed (Claude and email are mocked).
 
 ## Run it yourself
 

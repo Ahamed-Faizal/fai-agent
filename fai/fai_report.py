@@ -142,6 +142,7 @@ TEMPLATE = r"""<!DOCTYPE html>
  .pb { page-break-before: always; }
  /* MIS review 10 Dec: every page starts with a section; a section moves whole to the next page if it does not fit */
  section.sec { break-inside: avoid; page-break-inside: avoid; padding-top: 2px; }
+ section.sec.flow { break-inside: auto; page-break-inside: auto; }  /* the summary is a full page: let it start under the title */
 [[BS_CSS]] .pass { color: #1E6B48; font-weight: 700; } .fail { color: #A3271B; font-weight: 700; }
  footer { margin-top: 14px; border-top: 1px solid #d5dae3; padding-top: 4px; font-size: 7.5pt; color: #7a8292; }
  /* Arabic executive summary (right to left) */
@@ -160,11 +161,12 @@ TEMPLATE = r"""<!DOCTYPE html>
  <div class="meta"><span class="status">{{ status_label }}</span><br>Version {{ h.report_version }}</div>
 </header>
 
-<section class="sec"><div class="kicker">1 · Summary</div>
+<section class="sec flow"><div class="kicker">1 · Summary</div>
 <div class="headline">{{ c.executive_summary.headline }}</div>
 <div class="tiles">{% for t in kpis %}<div class="tile"><div class="lab">{{ t.lab }}</div><div class="val">{{ t.val }}</div>
  <div class="var {{ t.cls }}">{{ t.arrow }} {{ t.var }}</div><div class="sub">{{ t.sub }}</div></div>{% endfor %}</div>
 <p class="note" style="margin:-4px 0 8px"><b>Materiality:</b> variances above 5% and above AED 50k are commented on (both conditions, unrounded). Status dots compare YTD actual with budget.</p>
+{% if who %}<p class="note" style="margin:-4px 0 8px"><b>Who did what:</b> {{ who }}</p>{% endif %}
 {% if bsv %}<div class="subhead">Financial position and people at {{ bsv.close_lbl }} (actuals; change since {{ bsv.open_lbl }})</div>
 <div class="tiles six">{% for t in bsv.tiles + [bsv.people_tile] %}<div class="tile"><div class="lab">{{ t.lab }}</div><div class="val">{{ t.val }}</div>
  <div class="var {{ t.cls }}">{{ t.delta }}</div><div class="sub">{{ t.sub }}</div></div>{% endfor %}</div>{% endif %}
@@ -177,10 +179,10 @@ TEMPLATE = r"""<!DOCTYPE html>
   <tr><td>Gross margin</td><td>{{ '%.1f' % gm.actual }}%</td><td>{{ '%.1f' % gm.budget }}%</td><td class="{{ 'fav' if gm.variance_pts > 0 else 'adv' }}">{{ '%+.1f' % gm.variance_pts }}%</td><td></td></tr>
  </table>
 </div>
-{% if decisions %}
+{% if decisions %}<div style="break-inside: avoid; page-break-inside: avoid">
 <b>Decisions for management</b> <span class="note">– selected by FAI's rules, worded by AI, approved by the Finance Manager</span>
 <table><tr><th>#</th><th style="text-align:left">Decision</th><th style="text-align:left">Why it is here</th><th style="text-align:left">Impact</th><th style="text-align:left">In forecast?</th><th style="text-align:left">Owner</th></tr>
-{% for a in decisions %}<tr><td>{{ loop.index }}</td><td class="l">{{ a.action }}</td><td class="l">{{ a.source }}</td><td class="l">{{ a.impact }}</td><td class="l">{{ a.in_forecast }}</td><td class="l">{{ a.owner }}</td></tr>{% endfor %}</table>
+{% for a in decisions %}<tr><td>{{ loop.index }}</td><td class="l">{{ a.action }}</td><td class="l">{{ a.source }}</td><td class="l">{{ a.impact }}</td><td class="l">{{ a.in_forecast }}</td><td class="l">{{ a.owner }}</td></tr>{% endfor %}</table></div>
 {% endif %}
 
 {% if c.executive_summary_ar %}
@@ -258,7 +260,8 @@ TEMPLATE = r"""<!DOCTYPE html>
 {% endfor %}
 {% if ol %}
 </section><section class="sec"><div class="kicker">Appendix {{ 'C' if bsv else 'B' }}</div>
-<h2>Forecast assumptions (Finance Manager)</h2>
+<h2>Reasons and forecast methods from the Finance Manager</h2>
+{% if fmi %}<p class="note">Submitted by {{ fmi.by }} on {{ fmi.when }}, before the commentary was written: {{ fmi['reasons_given'] }} of {{ fmi['items'] }} items explained.</p>{% endif %}
 <table><tr><th style="text-align:left">Item</th><th style="text-align:left">Assumption</th><th style="text-align:left">Reason</th></tr>
 {% for a in ol.assumptions %}<tr><td class="l">{{ a.item }}</td><td class="l">{{ a.description }}</td><td class="l" style="font-size:8pt">{{ a.reason }}</td></tr>{% endfor %}</table>
 {% endif %}
@@ -429,7 +432,7 @@ def build(res: dict, com: dict, check: dict, backtest: dict | None = None) -> st
     def tag(d):
         if d.get("reason_status") == "fm_supplied":
             return ' <span class="tag fm">reason from Finance Manager</span>'
-        return ' <span class="tag conf">reason to confirm</span>'
+        return ' <span class="tag conf">no reason given by the Finance Manager – to confirm</span>'
 
     ol = None
     fc = res.get("forecast")
@@ -461,6 +464,12 @@ def build(res: dict, com: dict, check: dict, backtest: dict | None = None) -> st
         ol = {"horizon": fc["horizon_label"], "rows": rows, "wf": wf_, "assumptions": assumptions,
               "sens_name": (fc.get("sensitivity") or {}).get("name", ""), "method": fc["method"], "backtest": bt}
 
+    fmi = dict(res["fm_input"], when=stamp(res["fm_input"]["at"])) if res.get("fm_input") else None
+    who = None
+    if fmi:
+        who = (f"numbers calculated by FAI's code from the ERP extract · reasons and forecast methods by {fmi['by']}, "
+               f"submitted {fmi['when']} ({fmi['reasons_given']} of {fmi['items']} items explained) · wording by "
+               f"Claude, checked by code · approval: {h.get('approved_by') or 'pending (Finance Manager)'}")
     status_label = {"Draft": "DRAFT – pending Finance Manager approval",
                     "Pending approval": "PENDING – Finance Manager approval",
                     "Approved": f"Approved by {h.get('approved_by')}"}.get(h["status"], h["status"])
@@ -470,12 +479,21 @@ def build(res: dict, com: dict, check: dict, backtest: dict | None = None) -> st
     env.globals["tag"] = tag
     return env.from_string(TEMPLATE).render(
         note_ar=fai_arabic.NOTE_AR, note_en=fai_arabic.NOTE_EN,
-        h=h, c=com, check=check, period_label=period_label, status_label=status_label,
+        h=h, c=com, check=check, period_label=period_label, status_label=status_label, who=who, fmi=fmi,
         pnl_rows=pnl_rows, gm=p["gp_margin_pct"], cat_rows=cat_rows, rev_tot=rev_tot, gp_rows=gp_rows,
         ga_rows=ga_rows, ga_tot=ga_tot, pay_rows=pay_rows, pay_tot=pay_tot, drv={"revenue": res["drivers"]["revenue_by_sku"], "gross_profit": res["drivers"]["gross_profit_by_sku"]},
         rev_wf=rev_wf, gp_wf=gp_wf, ic=res["intercompany"], validation=sorted(res["validation"], key=lambda v: str(v["id"]).startswith("BS-")), appendix=appendix, ol=ol,
         kpis=kpis, bsv=bsv, decisions=__import__("fai_decisions").merge(__import__("fai_decisions").sub_candidates(res),
                                                                com.get("actions", [])))
+
+
+def stamp(iso, year: bool = True) -> str:
+    """'14 Dec 2026 10:32 UTC' (or without the year) from an ISO time."""
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(iso).strftime("%d %b %Y %H:%M UTC" if year else "%d %b %H:%M UTC").lstrip("0")
+    except (TypeError, ValueError):
+        return str(iso or "")
 
 
 def chrome_binary():

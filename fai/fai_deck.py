@@ -653,6 +653,15 @@ def arabic_slide(d, com: dict, label: str):
     nb.text_frame.word_wrap = True
     _rtl_para(nb.text_frame.paragraphs[0], fai_arabic.NOTE_AR, 11, color=GREY)
 
+def _fm_line(pkg: dict) -> str:
+    """Who explained the variances, for the approval panel."""
+    fi = pkg.get("fm_input")
+    if not fi:
+        return f"{len(pkg.get('fm_reasons', {}))} reasons and assumptions"
+    import fai_report
+    return f"{fi['reasons_given']} of {fi['items']} items, {fai_report.stamp(fi['at'], year=False)}"
+
+
 def sub_deck(pkg: dict, com: dict, out: Path):
     h, p, fc = pkg["header"], pkg["pnl_summary"], pkg.get("forecast")
     name = h["company_name"]
@@ -849,7 +858,7 @@ def sub_deck(pkg: dict, com: dict, out: Path):
               [t["text"] for t in secs["gross_profit"]["drivers"][:3]], size=13, space=3, name="GP drivers")
 
     # 8 top drivers
-    s = d.slide(f"Top 5 drivers | {short}", "What moved the numbers, and why",
+    s = d.slide(f"Top 5 drivers | {short}", "What moved the numbers, and why (reasons from the Finance Manager)",
                 notes="Top 5 material drivers by absolute AED variance (materiality: >5% and >AED 50k). "
                       "Reasons supplied by the Finance Manager.")
     for j, (area, lab) in enumerate((("revenue", "Revenue"), ("gross_profit", "Gross profit"))):
@@ -936,7 +945,7 @@ def sub_deck(pkg: dict, com: dict, out: Path):
         [("Approved by: ", {"bold": True}), (h.get("approved_by") or "Pending", {})],
         [("Approved at: ", {"bold": True}), ((h.get("approved_at") or "")[:16].replace("T", " ") + " UTC", {})],
         [("Report version: ", {"bold": True}), (str(h["report_version"]), {})],
-        [("FM answers: ", {"bold": True}), (f"{len(pkg.get('fm_reasons', {}))} reasons and assumptions", {})]],
+        [("FM reasons: ", {"bold": True}), (_fm_line(pkg), {})]],
         size=14)
     ic = pkg["intercompany"][0] if pkg["intercompany"] else None
     d.box(s, Inches(7.5), Inches(3.95), Inches(5.33), Inches(2.0), fill=LIGHT, name="IC panel")

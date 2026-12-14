@@ -333,13 +333,15 @@ digraph {
   rankdir=LR; node [shape=box style="rounded,filled" fillcolor="#eef3f8" fontname="Helvetica" fontsize=10];
   edge [fontname="Helvetica" fontsize=9];
   erp [label="ERP extract\\n(actual vs budget)" fillcolor="#ffffff"];
-  sub [label="FAI Sub. Agent\\nvalidate · calculate · forecast\\nClaude commentary · checker"];
+  sub [label="FAI Sub. Agent\\nvalidate · calculate · forecast"];
+  why [label="Subsidiary FM\\nreasons · forecast methods" fillcolor="#fff4d6"];
+  cl [label="Claude commentary\\nchecker · Arabic summary"];
   fm [label="Subsidiary FM\\napprove / edit / reject" fillcolor="#fff4d6"];
   grp [label="FAI Grp. Agent\\nchecks G1–G6"];
   q [label="Query email\\nGroup FM approves" fillcolor="#fff4d6"];
   cons [label="Consolidate\\nIC elimination\\nGroup commentary"];
   out [label="MIS (PDF) + BRM (PowerPoint)\\naudit log" fillcolor="#e5f4e4"];
-  erp -> sub -> fm -> grp; grp -> q [label="issues"]; q -> erp [label="resubmit"];
+  erp -> sub -> why -> cl -> fm -> grp; grp -> q [label="issues"]; q -> erp [label="resubmit"];
   grp -> cons [label="clean"]; cons -> out;
 }""")
     with c2:
@@ -347,7 +349,8 @@ digraph {
 **Principle:** code calculates, Claude interprets, people approve.
 
 - **Python engine** does every number: variances, price/volume/mix bridges, materiality, top 5 drivers, forecast.
-- **Claude** writes the commentary from those numbers only.
+- **The Finance Manager** gives the reasons for the material variances and picks the forecast methods.
+- **Claude** writes the commentary from those numbers and the Finance Manager's reasons only.
 - **A checker** rejects any number, direction word or reason that is not in the data – one rewrite, then a person decides.
 - **People approve** every pack and every query email – in the app or, with *Approvals by email* on, from a
   real email with Approve / Send back buttons (enter your address in the sidebar).
@@ -358,13 +361,15 @@ digraph {
     st.markdown("### Try it in 5 minutes")
     st.markdown("""
 1. **Drop the ERP extracts** for *Dune & Date Foods* and *Mirage Sips* on page 1 – the upload is the trigger. FAI
-   reads the company from each file and runs both at the same time. When a pack passes the checks, FAI builds the
-   MIS and BRM and sends it to its Finance Manager by itself (by email if you turn that on).
+   reads the company from each file, calculates the variances and asks each **Finance Manager for the reasons and
+   forecast methods** (sample answers are filled in; edit and submit). Claude then writes both at the same time.
+   When a pack passes the checks, FAI builds the MIS and BRM and sends it to its Finance Manager by itself (by email
+   if you turn that on).
 2. **Finance Manager approval** – review each pack, download the MIS and BRM, approve.
    For Mirage Sips, the *demo helper* applies two manual edits a Finance Manager might make.
 3. **Group review** – starts by itself once both packs are approved. FAI Grp. Agent finds discrepancies, blocks
    consolidation and drafts a query email; the Group Finance Manager approves it before it goes out.
-4. Drop the **corrected Mirage Sips extract (v2)** and approve it again. The review re-runs by itself – now clean – and
+4. Drop the **corrected Mirage Sips extract (v2)**, submit the Finance Manager's reasons and approve it again. The review re-runs by itself – now clean – and
    FAI consolidates and builds the group MIS and BRM.
 5. Open the **group pack** and download the group MIS and BRM.
 6. **Ask FAI** anything about the results, including what-ifs such as "what if rice costs rise 10%?". See cost and
@@ -507,10 +512,12 @@ def run_subs(items, label="all subsidiaries"):
     model, effort = secret("FAI_MODEL", llm.DEFAULT_MODEL), secret("FAI_EFFORT", llm.DEFAULT_EFFORT)
     jobs, done, results = {}, 0, {}
     with st.status(f"FAI Sub. Agent running for {label}…", expanded=True) as box:
-        for code, extract, v in items:
+        for item in items:
+            code, extract, v = item[:3]
+            answers = item[3] if len(item) > 3 else _assumptions_for(code, v)
             version, data_version = _versions(code, v, v)
             st.markdown(f"**{ent_name(code)}** – {Path(extract).name}")
-            prep = _prepare(code, extract, _assumptions_for(code, v), version)
+            prep = _prepare(code, extract, answers, version)
             if prep["blocked"]:
                 st.error(f"{ent_name(code)} stopped: the extract failed validation. The other companies carry on.")
                 continue
@@ -532,9 +539,116 @@ def run_subs(items, label="all subsidiaries"):
 
 
 def run_all_subs():
-    """Every subsidiary with its built-in first-submission demo extract (v1)."""
-    return run_subs([(c, P.DATA / e["versions"][min(e["versions"])]["extract"], min(e["versions"]))
-                     for c, e in P.ENTITIES.items()])
+    """Every subsidiary with its built-in first-submission demo extract (v1): FAI first asks each Finance Manager
+    for the reasons, like an upload."""
+    queue_reasons([(c, P.DATA / e["versions"][min(e["versions"])]["extract"], min(e["versions"]))
+                   for c, e in P.ENTITIES.items()])
+
+
+def when(iso):
+    """'14 Dec 10:32 UTC' from an ISO time."""
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(iso).strftime("%d %b %H:%M UTC").lstrip("0")
+    except (TypeError, ValueError):
+        return str(iso or "")
+
+
+def fm_note(pkg):
+    """Who gave the reasons and forecast methods used in a pack, in one line."""
+    fi = (pkg or {}).get("fm_input")
+    if not fi:
+        return None
+    return (f"Reasons and forecast methods: {fi['by']}, submitted {when(fi['at'])} "
+            f"({fi['reasons_given']} of {fi['items']} items explained)")
+
+
+def queue_reasons(items):
+    """Step 2 of the run: after the upload, code calculates the variances and FAI asks each company's Finance
+    Manager for the reasons and forecast methods. Claude writes nothing until they answer.
+    items = [(code, extract path, demo version or None)]."""
+    s = S()
+    q = s.setdefault("reasons", {})
+    for code, path, v in items:
+        v = v or max(P.ENTITIES[code]["versions"])   # an unknown file gets the latest sample answers, matched by id
+        req = P.reasons_request(path, P.demo_assumptions(code, v))
+        if req["blocked"]:
+            q.pop(code, None)
+            run_subs([(code, path, v)], ent_name(code))   # shows the failed validation; nothing goes to Claude
+            continue
+        q[code] = {"extract": str(path), "v": v, "rows": req["rows"], "sens": req["sensitivity"],
+                   "asked_at": wf.now(), "answers": None}
+        log("reasons_requested", "FAI Sub. Agent", f"{ent_name(code)}: variances calculated; asked the Finance "
+            f"Manager to explain {len(req['rows'])} items and set their forecast methods")
+
+
+def reasons_ui():
+    """The Finance Manager explains the material items and sets the forecast methods. When every company that was
+    asked has answered, FAI runs Claude for all of them at the same time."""
+    s = S()
+    q = s.get("reasons") or {}
+    if not q:
+        return
+    st.subheader("Finance Manager: reasons and forecast methods")
+    st.markdown("FAI has calculated the variances. **Before Claude writes a word, each Finance Manager explains the "
+                "material items and chooses how each is forecast.** Claude may use only these reasons: an item "
+                "left blank appears in the report as *no reason given by the Finance Manager – to confirm*.")
+    st.caption("Demo: the boxes hold sample answers from the synthetic Finance Managers. Edit any reason or "
+               "forecast method, then submit.")
+    opts = P.method_options([r for x in q.values() for r in x["rows"]])
+    for code, x in list(q.items()):
+        fm = P.ENTITIES[code]["fm"]
+        with st.container(border=True):
+            st.markdown(f"**{ent_name(code)}** · {Path(x['extract']).name} · {len(x['rows'])} items · "
+                        f"asked {when(x['asked_at'])}")
+            if x["answers"]:
+                fi = x["answers"]["fm_input"]
+                st.success(f"Submitted by {fi['by']} at {when(fi['at'])}: {fi['reasons_given']} of {fi['items']} "
+                           f"items explained.")
+                continue
+            df = pd.DataFrame([{"Area": P.AREA_LABEL.get(r["area"], r["area"]), "Item": r["item"],
+                                "Why FAI asks": r["why"], "Forecast method": P.method_label(r["assumption"], r["area"]),
+                                "Finance Manager reason": r["reason"]} for r in x["rows"]])
+            with st.form(f"reasons-form-{code}-{x['asked_at']}"):
+                ed = st.data_editor(
+                    df, hide_index=True, use_container_width=True, key=f"reasons-ed-{code}-{x['asked_at']}",
+                    disabled=["Area", "Item", "Why FAI asks"],
+                    column_config={"Forecast method": st.column_config.SelectboxColumn(options=list(opts),
+                                                                                       required=True),
+                                   "Finance Manager reason": st.column_config.TextColumn(width="large")})
+                if x["sens"]:
+                    st.caption(f"Sensitivity shown in the outlook: **{x['sens']['name']}** – "
+                               f"{x['sens']['description']}")
+                sent = st.form_submit_button(f"Submit as {fm}", type="primary")
+            if sent:
+                rows, bad = [], []
+                for r, (_, e) in zip(x["rows"], ed.iterrows()):
+                    a = opts.get(e["Forecast method"]) or r["assumption"]
+                    if a and not P.method_allowed(a, r["area"]):
+                        bad.append(f"{r['item']} ({e['Forecast method']})")
+                    txt = e["Finance Manager reason"]
+                    rows.append({**r, "assumption": a, "reason": txt if isinstance(txt, str) else ""})
+                if bad:
+                    st.error("These forecast methods don't fit the kind of item: " + "; ".join(bad))
+                else:
+                    x["answers"] = P.fm_answers(rows, fm, wf.now(), x["sens"])
+                    fi = x["answers"]["fm_input"]
+                    log("reasons_submitted", fm, f"{ent_name(code)}: {fi['reasons_given']} of {fi['items']} items "
+                        f"explained; {fi['methods_given']} forecast methods set")
+                    st.rerun()
+    ready = [c for c, x in q.items() if x["answers"]]
+    waiting = [c for c in q if c not in ready]
+    go_now = False
+    if ready and waiting:
+        st.info(f"Waiting for {', '.join(P.ENTITIES[c]['fm'] for c in waiting)}. FAI writes the commentary for "
+                "every company at the same time once all have answered.")
+        go_now = st.button(f"Don't wait: write the commentary for {', '.join(ent_name(c) for c in ready)} now")
+    if ready and (go_now or not waiting):
+        items = [(c, Path(q[c]["extract"]), q[c]["v"], q[c]["answers"]) for c in ready]
+        for c in ready:
+            q.pop(c)
+        if run_subs(items, " and ".join(ent_name(c) for c in ready)):
+            st.rerun()
 
 
 def _identify_extract(path):
@@ -581,10 +695,9 @@ def erp_drop():
         items = [i for i in items if i[0] != code] + [(code, path, demo_v or max(P.ENTITIES[code]["versions"]))]
         log("extract_uploaded", "Subsidiary finance team", f"{f.name}: {ent_name(code)} – FAI Sub. Agent started")
     if items:
-        st.info(f"Upload received: {', '.join(f'{ent_name(c)} ({Path(p).name})' for c, p, _ in items)}. "
-                "FAI Sub. Agent is starting.")
-        if run_subs(items, " and ".join(ent_name(c) for c, _, _ in items)):
-            st.rerun()
+        with st.spinner("Validating and calculating the variances…"):
+            queue_reasons(items)
+        st.rerun()
 
 
 def pack_status_table():
@@ -640,10 +753,12 @@ def page_sub():
     st.title("1 · Run FAI Sub. Agent")
     st.caption("Who acts: the subsidiary finance team, after the books close.")
     st.markdown("**The upload is the trigger.** Drop each subsidiary's month-end ERP extract below. FAI reads which "
-                "company each file belongs to and starts at once: validation, calculations, Claude's commentary "
-                "(all companies at the same time), the Arabic summary, the MIS and BRM, and the approval email to "
-                "each Finance Manager.")
+                "company each file belongs to and starts at once: validation and calculations in code, then it asks "
+                "each **Finance Manager for the reasons** behind the material variances and the forecast methods. "
+                "With their answers, Claude writes the commentary (all companies at the same time), then the Arabic "
+                "summary, the MIS and BRM, and the approval email to each Finance Manager.")
     erp_drop()
+    reasons_ui()
     pack_status_table()
     with st.expander("Demo files: the synthetic ERP extracts to drop in"):
         st.caption("Fictional companies. Download them, then drop them in the box above. The Mirage Sips v2 file "
@@ -655,8 +770,8 @@ def page_sub():
                                    key=f"demo-dl-{code}-{v}")
     names = " and ".join(P.ENTITIES[c]["short"] for c in P.ENTITIES)
     if st.button(f"Or run {names} with the built-in demo extracts", key="run-all"):
-        if run_all_subs():
-            st.rerun()
+        run_all_subs()
+        st.rerun()
     st.divider()
     st.markdown("**One subsidiary** – for a resubmission (e.g. the corrected Mirage Sips v2), your own extract, or "
                 "to edit the Finance Manager's reasons before running. The all-subsidiaries run uses each company's "
@@ -680,6 +795,11 @@ def page_sub():
     with st.expander("Finance Manager inputs: forecast assumptions and reasons", expanded=False):
         assumptions = _assumption_editor(code, base_version)
     if st.button(f"Run FAI Sub. Agent for {ent_name(code)}", disabled=extract is None):
+        n = len(assumptions["assumptions"])
+        given = sum(1 for a in assumptions["assumptions"].values() if a.get("reason"))
+        assumptions["fm_input"] = {"by": P.ENTITIES[code]["fm"], "at": wf.now(), "items": n,
+                                   "reasons_given": given, "methods_given": n}
+        log("reasons_submitted", P.ENTITIES[code]["fm"], f"{ent_name(code)}: {given} of {n} items explained")
         if run_sub(code, extract, assumptions, version, data_version=base_version):
             st.rerun()
 
@@ -814,6 +934,10 @@ def _commentary_view(pkg):
     tabs = st.tabs(["Drivers", "Outlook", "Decisions", "Balance sheet", "Questions for the FM", "Data notes",
                     "Checker"])
     with tabs[0]:
+        note = fm_note(pkg)
+        st.caption("Who did what: numbers calculated by FAI's code · "
+                   + (note[0].lower() + note[1:] if note else "reasons from the Finance Manager's inputs")
+                   + " · wording by Claude, checked by code · approval by the Finance Manager.")
         for key, label in (("revenue", "Revenue"), ("gross_profit", "Gross profit"), ("ga", "G&A"),
                            ("payroll", "Payroll")):
             sec = com["sections"].get(key)
@@ -821,7 +945,8 @@ def _commentary_view(pkg):
                 continue
             st.markdown(f"**{label}: {sec['title']}**  \n{sec['overview']}")
             for d in sec.get("drivers", []):
-                tag = "FM reason" if d.get("reason_status") == "fm_supplied" else "to confirm"
+                tag = ("reason from the Finance Manager" if d.get("reason_status") == "fm_supplied"
+                       else "no reason given by the Finance Manager – to confirm")
                 st.markdown(f"- {d['text']}  `{tag}`")
     with tabs[1]:
         ol = com.get("outlook") or {}
@@ -1203,8 +1328,9 @@ def page_group():
                     "and FAI runs it by itself.")
         st.button("Go to page 1 to drop the corrected extract", on_click=go, args=(PAGES[1],), key="go-drop")
         if st.button("Or run it with the built-in corrected extract (v2)"):
-            if run_sub(1200, P.DATA / P.ENTITIES[1200]["versions"][2]["extract"], P.demo_assumptions(1200, 2), 2):
-                st.rerun()
+            queue_reasons([(1200, P.DATA / P.ENTITIES[1200]["versions"][2]["extract"], 2)])
+            go(PAGES[1])
+            st.rerun()
     with st.expander("Group Finance Manager override"):
         who = st.text_input("Your name and role", key="ovr-name")
         if st.button("Override and allow consolidation with open items noted", disabled=not who):

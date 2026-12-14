@@ -103,6 +103,102 @@ def _known_ids(extract) -> set:
             | set(d["PAYROLL_DEPT"].COST_CENTER))
 
 
+# ---------------------------------------------------------------- Finance Manager reasons (before Claude writes)
+# Forecast methods a Finance Manager can pick in the app without extra parameters, by kind of item. A method with
+# parameters (for example "budget volume +5%") comes from the Finance Manager's assumptions file and is kept as is.
+METHOD_CHOICES = {"sku": ["trend", "run_rate", "zero"], "ga": ["trend", "budget", "one_off_budget", "zero"],
+                  "payroll": ["current", "no_overtime"]}
+AREA_LABEL = {"sku": "Revenue & gross profit", "ga": "G&A", "payroll": "Payroll"}
+
+
+def _aed(x: float) -> str:
+    x = abs(x)
+    return f"AED {x / 1e6:.2f}m" if x >= 1e6 else f"AED {x / 1e3:.0f}k"
+
+
+def reasons_request(extract, assumptions_file: dict | None = None) -> dict:
+    """What FAI asks the Finance Manager before Claude writes anything: every top driver and every
+    always-explain item (new, discontinued, unbudgeted), plus any item the Finance Manager already has a forecast
+    assumption for. Each row is prefilled from assumptions_file (in the demo: the synthetic Finance Manager's
+    sample answers). Returns {'blocked', 'rows', 'sensitivity'}; rows keep the order a reader expects."""
+    res = eng.run(extract)
+    if res["header"]["status"].startswith("Blocked"):
+        return {"blocked": True, "rows": [], "sensitivity": None}
+    d = eng.load_extract(extract)
+    sku_ids = set(d["REV_COGS_SKU"].SKU_CODE)
+    ga_lab = {g["gl_account"]: g["description"] for g in res["ga_by_account"]}
+    pay_lab = {x["cost_center"]: x["department"] for x in res["payroll_by_dept"]}
+    sku_lab = {x["sku_code"]: x["description"] for x in res["revenue_by_sku"]}
+    j = assumptions_file or {"assumptions": {}}
+    rows: dict = {}
+
+    def area_of(i):
+        return "sku" if i in sku_ids else ("ga" if i in ga_lab else ("payroll" if i in pay_lab else None))
+
+    def add(i, label, why):
+        r = rows.setdefault(i, {"id": i, "area": area_of(i), "item": label, "why": []})
+        if why not in r["why"]:
+            r["why"].append(why)
+
+    for key, lab in (("revenue_by_sku", "Revenue"), ("gross_profit_by_sku", "Gross profit"),
+                     ("ga_by_account", "G&A"), ("payroll_by_dept", "Payroll")):
+        for t in res["drivers"][key]["top_drivers"]:
+            add(t["id"], t["label"], f"{lab} {_aed(t['variance'])} {t['position']}")
+    for a in res["always_explain"]:
+        add(a["id"], a["label"], a["reason"])
+    for k in j.get("assumptions", {}):
+        if k not in rows and area_of(k):
+            add(k, sku_lab.get(k) or ga_lab.get(k) or pay_lab.get(k) or k, "forecast assumption (no material variance)")
+    order = {"sku": 0, "ga": 1, "payroll": 2}
+    out = []
+    for r in sorted(rows.values(), key=lambda r: order.get(r["area"], 3)):
+        given = j.get("assumptions", {}).get(r["id"]) or {}
+        a = {k: v for k, v in given.items() if k != "reason"} if given.get("type") else None
+        out.append({**r, "why": "; ".join(r["why"]), "assumption": a, "reason": given.get("reason", "")})
+    sens = j.get("sensitivity")
+    if sens and any(i not in rows and not area_of(i) for i in sens.get("items", [])):
+        sens = None
+    return {"blocked": False, "rows": out, "sensitivity": sens}
+
+
+def method_label(a: dict | None, area: str) -> str:
+    return fc.describe(a or {"type": "current" if area == "payroll" else "trend"})
+
+
+def method_options(rows: list) -> dict:
+    """{label: assumption} for the method picker: each row's own method (with its parameters) plus the
+    parameter-free methods for its kind of item."""
+    opts = {}
+    for r in rows:
+        if r["assumption"]:
+            opts[fc.describe(r["assumption"])] = r["assumption"]
+        for t in METHOD_CHOICES.get(r["area"], []):
+            opts.setdefault(fc.describe({"type": t}), {"type": t})
+    return opts
+
+
+def method_allowed(a: dict, area: str) -> bool:
+    return a["type"] in METHOD_CHOICES.get(area, []) or a["type"] in {
+        "sku": ("budget_pct", "price_to_budget_from"), "ga": ("budget_plus",),
+        "payroll": ("headcount_to_budget_from",)}.get(area, ())
+
+
+def fm_answers(rows: list, by: str, at: str, sensitivity: dict | None = None) -> dict:
+    """The Finance Manager's submitted answers in the assumptions-file shape prepare_sub reads, stamped with who
+    submitted them and when."""
+    assumptions = {}
+    for r in rows:
+        a = dict(r["assumption"]) if r.get("assumption") else {}
+        if (r.get("reason") or "").strip():
+            a["reason"] = r["reason"].strip()
+        if a:
+            assumptions[r["id"]] = a
+    given = sum(1 for r in rows if (r.get("reason") or "").strip())
+    return {"assumptions": assumptions, "sensitivity": sensitivity,
+            "fm_input": {"by": by, "at": at, "items": len(rows), "reasons_given": given,
+                         "methods_given": sum(1 for r in rows if r.get("assumption"))}}
+
+
 # ---------------------------------------------------------------- FAI Sub. Agent
 def prepare_sub(extract, assumptions_file: dict | None, version: int = 1) -> dict:
     """Validate + calculate + forecast + back-test. Returns {'blocked', 'res', 'payload', ...}."""
@@ -133,7 +229,7 @@ def prepare_sub(extract, assumptions_file: dict | None, version: int = 1) -> dic
     pkg["forecast"] = forecast
     payload = sp.build_payload(pkg, reasons)
     return {"blocked": False, "res": res, "forecast": forecast, "reasons": reasons,
-            "payload": payload, "backtest": backtest, "warnings": warnings}
+            "payload": payload, "backtest": backtest, "warnings": warnings, "fm_input": j.get("fm_input")}
 
 
 def sub_commentary(prep: dict, client=None, model: str = llm.DEFAULT_MODEL, demo: dict | None = None,
@@ -159,6 +255,8 @@ def submit(prep: dict, commentary: dict, carry_audit: list | None = None) -> dic
         pkg["audit_log"] = carry_audit + pkg["audit_log"]
     if prep.get("backtest"):
         pkg["backtest"] = prep["backtest"]
+    if prep.get("fm_input"):
+        pkg["fm_input"] = prep["fm_input"]
     return plain(pkg)
 
 

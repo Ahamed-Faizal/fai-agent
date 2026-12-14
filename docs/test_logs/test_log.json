@@ -292,5 +292,29 @@
     "case": "MIS review 10 Dec: 'X is forecast AED ...' is rejected; 'forecast operating profit' passes",
     "result": "PASS",
     "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "FM review 14 Dec: FAI asks the Finance Manager about every top driver and always-explain item",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Standard",
+    "case": "FM review 14 Dec: the submitted answers are stamped and travel into the pack",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "FM review 14 Dec: a reason left blank reaches Claude as no reason, so the driver must be 'to confirm'",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "FM review 14 Dec: the Finance Manager's forecast method drives the forecast; a misfit is refused",
+    "result": "PASS",
+    "detail": ""
   }
 ]
