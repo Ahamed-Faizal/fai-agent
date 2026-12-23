@@ -316,5 +316,17 @@
     "case": "FM review 14 Dec: the Finance Manager's forecast method drives the forecast; a misfit is refused",
     "result": "PASS",
     "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Live run 23 Dec (log 13): a broken-JSON reply gets a spare retry, so the content rewrite is not used up",
+    "result": "PASS",
+    "detail": ""
+  },
+  {
+    "type": "Challenging",
+    "case": "Live run 23 Dec (log 13): 'payables over 60 days' is an ageing bucket, not an invented number of days",
+    "result": "PASS",
+    "detail": ""
   }
 ]

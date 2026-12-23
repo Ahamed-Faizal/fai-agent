@@ -99,6 +99,7 @@ def _style_only(check: dict) -> bool:
 def _run(client, kind, payload, check_fn, model, effort, messages, max_attempts, attempt0=0):
     system = (PROMPTS / f"fai_{kind}_commentary_system.md").read_text()
     calls, com, check, attempt = [], None, None, attempt0
+    spare = 1   # an unreadable reply (broken JSON) gets one retry that does not use up the content rewrite
     while True:
         attempt += 1
         text, usage, secs, stop = _call(client, model, system, messages, effort)
@@ -119,6 +120,9 @@ def _run(client, kind, payload, check_fn, model, effort, messages, max_attempts,
         calls.append(call)
         if check["status"] == "PASS":
             return {"status": "PASS", "commentary": com, "check": check, "calls": calls}
+        if spare and [e.get("rule") for e in check.get("errors", [])] == ["invalid_json"]:
+            spare -= 1
+            attempt0 += 1
         done = attempt - attempt0
         # max_attempts tries in total; one extra short pass only when wording is all that is left
         if done >= max_attempts and not (done == max_attempts and _style_only(check)):

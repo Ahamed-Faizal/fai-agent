@@ -523,6 +523,51 @@ def _():
     assert not PL.method_allowed({"type": "budget"}, "payroll")
 
 
+@case("Live run 23 Dec (log 13): a broken-JSON reply gets a spare retry, so the content rewrite is not used up",
+      "Challenging")
+def _():
+    import json as J
+    from types import SimpleNamespace
+    import fai_llm as LL
+    ex = PL.DATA / PL.ENTITIES[1100]["versions"][1]["extract"]
+    prep = PL.prepare_sub(ex, PL.demo_assumptions(1100, 1), 1)
+    good = PL.demo_commentary(1100)
+    bad = J.loads(J.dumps(good))
+    bad["executive_summary"]["key_messages"][1] += " Extra AED 2.55m."
+    texts = ['{"executive_summary": {"headline" "broken', J.dumps(bad), J.dumps(good)]
+
+    class Fake:
+        def __init__(self):
+            self.n, self.messages = 0, self
+
+        def create(self, **_):
+            t = texts[min(self.n, 2)]
+            self.n += 1
+            return SimpleNamespace(content=[SimpleNamespace(type="text", text=t)], stop_reason="end_turn",
+                                   usage=SimpleNamespace(input_tokens=900, output_tokens=400))
+    import fai_commentary_check as CK
+    out = LL.write_commentary(Fake(), "sub", prep["payload"], CK.check)
+    assert out["status"] == "PASS", [c["error_detail"] for c in out["calls"]]
+    assert [c["check"] for c in out["calls"]] == ["FAIL", "FAIL", "PASS"]
+    texts[:] = ['{"broken', '{"broken again', J.dumps(good)]
+    out = LL.write_commentary(Fake(), "sub", prep["payload"], CK.check)
+    assert out["status"] == "PASS" and len(out["calls"]) == 3, "only one spare retry; the rewrite still follows"
+
+
+@case("Live run 23 Dec (log 13): 'payables over 60 days' is an ageing bucket, not an invented number of days",
+      "Challenging")
+def _():
+    import fai_wc
+    ex = PL.DATA / PL.ENTITIES[1200]["versions"][2]["extract"]
+    prep = PL.prepare_sub(ex, PL.demo_assumptions(1200, 2), 2)
+    wc = dict(PL.demo_commentary(1200, 2)["working_capital"])
+    wc["ledgers_title"] = "AED 825k receivables over 90 days; AED 443k payables over 60 days"
+    errs = fai_wc.check(wc, prep["payload"]["working_capital"])
+    assert not [e for e in errs if "days" in e["detail"]], errs
+    wc["ledgers_title"] = "Receivables now take 75 days to collect"
+    assert any("75 days" in e["detail"] for e in fai_wc.check(wc, prep["payload"]["working_capital"]))
+
+
 if __name__ == "__main__":
     w = max(len(r[1]) for r in results)
     for kind, name, status, detail in results:

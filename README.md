@@ -61,7 +61,7 @@ docs/test_logs/        Test and back-test results
 
 ```bash
 cd fai
-python test_fai_sub_engine.py     # 53 tests – subsidiary engine, checker, workflow, Finance Manager reasons
+python test_fai_sub_engine.py     # 55 tests – subsidiary engine, checker, workflow, Finance Manager reasons
 python test_fai_bs_data.py        #  8 tests – synthetic balance sheet data
 python test_fai_bs_engine.py      # 24 tests – balance sheet engine and group balance sheet
 python test_fai_forecast.py       # 16 tests – forecast and back-test
@@ -72,7 +72,7 @@ python test_fai_arabic.py         #  7 tests – Arabic summary and Arabic answe
 python scenario_month_end.py      # the two-round month-end scenario
 ```
 
-166 tests, no network needed (Claude and email are mocked).
+168 tests, no network needed (Claude and email are mocked).
 
 ## Run it yourself
 

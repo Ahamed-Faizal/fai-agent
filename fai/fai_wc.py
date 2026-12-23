@@ -98,6 +98,7 @@ def check(wc: dict | None, facts: dict) -> list[dict]:
     allowed_days = {abs(int(w[k][p])) for k in ("dso", "dio", "dpo", "ccc") for p in ("opening", "closing", "change")}
     exp = facts["stock_near_expiry"]
     allowed_days |= {int(exp["window_days"])} | {int(x["days_left"]) for x in exp["largest_at_risk"]}
+    allowed_days |= {30, 60, 90}   # the ageing buckets in the data package ("over 60 days", "over 90 days")
     cash_mv = _signed(facts["position"]["cash"]["movement"])
     ccc_ch = w["ccc"]["change"]
     for k in KEYS:
