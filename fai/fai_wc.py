@@ -50,6 +50,9 @@ def payload(bs: dict) -> dict:
                       "free_cash_flow": amt(cf.get("free_cash_flow")),
                       "investing": [{"item": x["item"], "amount": amt(x["amount"])} for x in cf["investing"]],
                       "financing": [{"item": x["item"], "amount": amt(x["amount"])} for x in cf["financing"]],
+                      # log 17: Claude added capex and the dividend itself ("AED 3.92m"), which the checker
+                      # rightly rejected as not in the data; code now gives the total
+                      "capex_and_dividends_total": amt(sum(x["amount"] for x in cf["investing"] + cf["financing"])),
                       "net_movement": amt(cf.get("net_movement"))},
         "working_capital_days": {"note": "dso receivable days, dio inventory days, dpo payable days, ccc cash "
                                          "conversion cycle = dso + dio - dpo; a rise in dso, dio or ccc is adverse",

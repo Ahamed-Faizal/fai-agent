@@ -600,6 +600,15 @@ def _():
     assert "working_capital` object is required" in text
 
 
+@case("Live run 29 Dec (log 17): both requests say every risk or opportunity names the measure it moves",
+      "Standard")
+def _():
+    for name in ("fai_sub_commentary_system.md", "fai_grp_commentary_system.md"):
+        text = (Path(__file__).parent / "prompts" / name).read_text()
+        assert "Every risk or opportunity names the measure it moves" in text
+        assert "capex_and_dividends_total" in text
+
+
 if __name__ == "__main__":
     w = max(len(r[1]) for r in results)
     for kind, name, status, detail in results:

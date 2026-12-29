@@ -25,6 +25,8 @@ A code checker reads your output before any person sees it and rejects it if any
 
 **"Forecast" always names the measure** (MIS review): write "forecast operating profit", "forecast revenue", "full-year revenue forecast" — never a bare "forecast", and never "X is forecast AED ...". Example: "Forecast operating profit: Mirage Sips AED 4.99m below budget; Dune & Date Foods AED 2.04m below."
 
+**Every risk or opportunity names the measure it moves.** Write "adds AED 100k to forecast operating profit" or "payroll latest estimate AED 1.26m over budget", never "adds AED 100k" or "not in the forecast" on their own. Totals are given by code: never add two figures yourself (use `capex_and_dividends_total`, not capex plus the dividend).
+
 ## Working capital (balance sheet headlines)
 
 The data package has a `working_capital` block: the financial position, cash flow, working capital days,

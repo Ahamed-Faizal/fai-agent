@@ -330,6 +330,19 @@ def _():
     assert any(e["rule"] == "number_not_in_data" and "working_capital" in e["where"] for e in out["check"]["errors"])
 
 
+@case("Live run 29 Dec (log 17): capex plus dividends is given by code, so Claude need not add them", "Standard")
+def _():
+    import fai_commentary_check as chk
+    import fai_wc
+    bs = RUN[MSF2.name]["balance_sheet"]
+    cf = fai_wc.payload(bs)["cash_flow"]
+    total = sum(x["amount"] for x in bs["cash_flow"]["investing"] + bs["cash_flow"]["financing"])
+    assert cf["capex_and_dividends_total"] == fai_wc.amt(total)
+    allowed = chk.allowed_numbers({"cash_flow": cf})
+    unit = cf["capex_and_dividends_total"][-1]
+    assert round(abs(total) / (1e6 if unit == "m" else 1e3), 2 if unit == "m" else 0) in allowed[unit]
+
+
 if __name__ == "__main__":
     w = max(len(r[1]) for r in results)
     for kind, name, status, detail in results:
