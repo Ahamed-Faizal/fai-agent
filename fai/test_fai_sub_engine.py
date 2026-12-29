@@ -609,6 +609,51 @@ def _():
         assert "capex_and_dividends_total" in text
 
 
+def _variance_tile():
+    """app.variance_tile without importing Streamlit: the function's own source, run with a recording column."""
+    import ast
+    from fai_format import aed
+    src = (Path(__file__).resolve().parent.parent / "app.py").read_text()
+    fn = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "variance_tile")
+    ns = {"money": lambda x, signed=False: aed(x, signed=signed)}
+    exec(ast.get_source_segment(src, fn), ns)
+    return ns["variance_tile"]
+
+
+class _Col:
+    def __init__(self):
+        self.out = []
+
+    def metric(self, label, value):
+        self.out.append(value)
+
+    def markdown(self, text):
+        self.out.append(text)
+
+
+@case("App tiles (29 Dec): below-budget revenue and profit are red and down; costs above budget red, below green",
+      "Standard")
+def _():
+    tile = _variance_tile()
+    p = eng.run(DATA / "MSF_1200_ERP_Extract_FY2026_P10_v2.xlsx")["pnl_summary"]
+    got = {}
+    for label, keys, cost in (("rev", ["revenue"], False), ("costs", ["ga_expenses", "payroll"], True),
+                              ("op", ["operating_result"], False)):
+        a, b = sum(p[k]["actual"] for k in keys), sum(p[k]["budget"] for k in keys)
+        c = _Col()
+        tile(c, label, a, b, a < b if cost else a > b)
+        got[label] = c.out[1]
+    assert got["rev"].startswith(":red[▼") and "below budget" in got["rev"]      # 74.63m vs 76.44m
+    assert got["costs"].startswith(":red[▼") and "above budget" in got["costs"]  # costs AED 1.70m over budget
+    assert got["op"].startswith(":red[▼") and "AED 4.71m below budget" in got["op"]
+    c = _Col()
+    tile(c, "Payroll", -3_000_000, -3_200_000, True)     # group convention: costs negative, under budget
+    assert c.out[1] == ":green[▲ AED 200k below budget]"
+    c = _Col()
+    tile(c, "Revenue", 80_000_000, 76_000_000, True)
+    assert c.out[1] == ":green[▲ AED 4.00m above budget]"
+
+
 if __name__ == "__main__":
     w = max(len(r[1]) for r in results)
     for kind, name, status, detail in results:

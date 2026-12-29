@@ -243,6 +243,20 @@ def money(x, signed=False):
     return aed(x, signed=signed) if x is not None else "–"
 
 
+def variance_tile(col, label, actual, budget, favourable):
+    """A KPI tile with its variance vs budget: favourable (revenue or profit above budget, costs below) is
+    green and up, adverse is red and down. The caller says which, because the subsidiary figures carry costs
+    as positive amounts and the group figures as negative ones. (st.metric read the '−' sign as positive
+    and showed every variance green and up.)"""
+    col.metric(label, money(actual))
+    diff = abs(actual) - abs(budget)
+    if abs(actual - budget) < 0.5:
+        col.markdown(":gray[■ on budget]")
+        return
+    colour, arrow = ("green", "▲") if favourable else ("red", "▼")
+    col.markdown(f":{colour}[{arrow} {money(abs(actual - budget))} {'above' if diff > 0 else 'below'} budget]")
+
+
 def downloads(files: dict, key: str):
     cols = st.columns(len(files))
     for col, (kind, path) in zip(cols, files.items()):
@@ -856,13 +870,13 @@ def page_sub():
 
 def _kpis(pkg):
     p = pkg["pnl_summary"]
-    lines = [("Revenue", ["revenue"], 1), ("Gross profit", ["gross_profit"], 1),
-             ("Operating costs", ["ga_expenses", "payroll"], -1), ("Operating profit", ["operating_result"], 1)]
+    lines = [("Revenue", ["revenue"], False), ("Gross profit", ["gross_profit"], False),
+             ("Operating costs", ["ga_expenses", "payroll"], True), ("Operating profit", ["operating_result"], False)]
     cols = st.columns(4)
-    for col, (label, keys, sign) in zip(cols, lines):
-        a = sum(p[k]["actual"] for k in keys) * sign
-        b = sum(p[k]["budget"] for k in keys) * sign
-        col.metric(label, money(a), f"{money(a - b, signed=True)} vs budget")
+    for col, (label, keys, cost) in zip(cols, lines):
+        a = sum(p[k]["actual"] for k in keys)
+        b = sum(p[k]["budget"] for k in keys)
+        variance_tile(col, label, a, b, a < b if cost else a > b)   # costs are positive amounts here
 
 
 def balance_sheet_ui(bs, com=None, key="bs"):
@@ -1425,7 +1439,7 @@ def page_cons():
     cols = st.columns(4)
     for col, (label, key) in zip(cols, [("Revenue", "revenue"), ("Gross profit", "gross_profit"),
                                         ("Payroll", "payroll"), ("Operating profit", "operating_result")]):
-        col.metric(label, money(g[key]["actual"]), f"{money(g[key]['variance'], signed=True)} vs budget")
+        variance_tile(col, label, g[key]["actual"], g[key]["budget"], g[key]["direction"] == "favourable")
     st.caption("Group materiality: |variance| > AED 75k AND > 5%.")
     st.markdown(f"#### {com['executive_summary']['headline']}")
     for m in com["executive_summary"].get("key_messages", []):
