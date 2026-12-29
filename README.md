@@ -14,7 +14,7 @@ An AI agent that runs the month-end FP&A close for a multi-entity group: from th
 2. Optional: in the sidebar, enter your email address and tick *Send me the approval emails* – you then approve from your inbox, as each Finance Manager would.
 3. **Drop the Dune & Date Foods and Mirage Sips v1 files** into the upload box. The upload is the trigger: FAI reads which company each file belongs to, calculates the variances and asks each Finance Manager for the reasons and forecast methods (sample answers are filled in). Submit both, and Claude writes both packs at the same time.
 4. Approve both packs (email link or page 2). The group review starts by itself, finds 2 discrepancies at Mirage Sips, blocks consolidation and drafts a query email; approve it.
-5. **Drop the Mirage Sips v2 file** (the corrected extract), submit the Finance Manager's reasons and approve it. The review re-runs by itself, comes back clean, and FAI consolidates and builds the group MIS and BRM.
+5. **Drop the Mirage Sips v2 file** (the corrected extract), submit the Finance Manager's reasons and approve it. The review re-runs by itself, comes back clean, and FAI consolidates and builds the group MIS and BRM, with no button to press, then emails both to the Group Finance Manager for the records.
 6. On **page 5, Ask FAI**, ask the CFO's questions in English or Arabic – for example *"What if rice costs rise another 10% from December?"* or *"لماذا الربح التشغيلي للمجموعة أقل من الموازنة؟"*
 7. **Page 6** shows the execution log: every step, approval, email and Claude call with its tokens, cost and time.
 
@@ -30,7 +30,7 @@ An AI agent that runs the month-end FP&A close for a multi-entity group: from th
 | 5 | Subsidiary FM | Approves or sends back the pack from an email link or in the app; the email carries the MIS report (PDF) and the BRM deck (PowerPoint). 3 send-backs escalate to the Group FM. |
 | 6 | FAI Grp. Agent | Starts when the last pack is approved. Checks G1–G6 (approval, consistency, tie-outs, commentary re-check, GL mapping, intercompany at invoice level) and drafts query emails. |
 | 7 | Group FM | Approves each query email (from an email link) before it is sent; can override a discrepancy with a reason. |
-| 8 | FAI Grp. Agent | On a clean review, automatically consolidates the subsidiaries and the head office (intercompany, dividend and investment eliminations, 5 group balance sheet checks), writes the group commentary and Arabic summary, and publishes the group MIS (PDF) and BRM deck (PowerPoint). |
+| 8 | FAI Grp. Agent | On a clean review, automatically consolidates the subsidiaries and the head office (intercompany, dividend and investment eliminations, 5 group balance sheet checks), writes the group commentary and Arabic summary, and publishes the group MIS (PDF) and BRM deck (PowerPoint), which it emails to the Group FM for the records. |
 | 9 | Ask FAI | The CFO asks questions in English or Arabic. Claude answers through 12 FAI tools (look-ups, balance sheet, ledgers, stock near expiry, what-ifs from a chosen month, profit targets) that calculate in code; an answer with a number that cannot be traced to FAI's data is withheld. |
 
 ## Repository layout
@@ -61,18 +61,18 @@ docs/test_logs/        Test and back-test results
 
 ```bash
 cd fai
-python test_fai_sub_engine.py     # 55 tests – subsidiary engine, checker, workflow, Finance Manager reasons
+python test_fai_sub_engine.py     # 58 tests – subsidiary engine, checker, workflow, Finance Manager reasons
 python test_fai_bs_data.py        #  8 tests – synthetic balance sheet data
 python test_fai_bs_engine.py      # 24 tests – balance sheet engine and group balance sheet
 python test_fai_forecast.py       # 16 tests – forecast and back-test
 python test_fai_grp_agent.py      # 21 tests – group review, query emails, consolidation
 python test_fai_ask.py            # 27 tests – Ask FAI tools and answer checks
-python test_fai_mail.py           # 10 tests – approval emails
+python test_fai_mail.py           # 11 tests – approval emails and the group pack for the records
 python test_fai_arabic.py         #  7 tests – Arabic summary and Arabic answers
 python scenario_month_end.py      # the two-round month-end scenario
 ```
 
-168 tests, no network needed (Claude and email are mocked).
+172 tests, no network needed (Claude and email are mocked).
 
 ## Run it yourself
 

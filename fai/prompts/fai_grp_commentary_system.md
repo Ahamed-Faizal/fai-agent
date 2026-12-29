@@ -36,6 +36,8 @@ receivables, payables and stock near expiry, calculated by code. Write a `workin
 - `stock_title`: headline for stock near expiry: how much is at risk and where.
 - `overview`: one or two sentences for management linking the points above.
 
+The `working_capital` object is required: a reply without it is rejected, so write it right after `titles`.
+
 Rules: each title at most 14 words, the overview at most 32. Use only figures in the `working_capital` block
 (amounts as written, days as whole numbers). Say "cash up" only if cash rose, "cycle longer" only if the cash
 conversion cycle rose. No reasons that are not in the data: you may connect facts (for example, the cycle is
@@ -49,6 +51,7 @@ Return one JSON object and nothing else (no code fences):
 {
   "executive_summary": {"headline": "one sentence", "key_messages": ["up to 4 messages, most important first"]},
   "titles": {"pnl": "...", "outlook": "...", "entities": "...", "revenue_gp": "...", "costs": "...", "eliminations": "..."},
+  "working_capital": {"position_title": "...", "cash_title": "...", "ledgers_title": "...", "stock_title": "...", "overview": "..."},
   "sections": {
     "entities": "2-3 short sentences on how each entity contributed",
     "revenue_gp": {"overview": "up to 32 words", "drivers": [{"area": "revenue | gross_profit", "entity": "...", "item": "...", "text": "..."}]},
@@ -57,7 +60,6 @@ Return one JSON object and nothing else (no code fences):
     "review": "one sentence on the group review and resolved items"
   },
   "outlook": {"title": "...", "overview": "...", "risks_opportunities": ["..."], "sensitivity": "..."},
-  "actions": [{"id": "decision candidate id", "action": "short instruction for management"}],
-  "working_capital": {"position_title": "...", "cash_title": "...", "ledgers_title": "...", "stock_title": "...", "overview": "..."}
+  "actions": [{"id": "decision candidate id", "action": "short instruction for management"}]
 }
 ```

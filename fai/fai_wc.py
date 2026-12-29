@@ -73,12 +73,41 @@ def payload(bs: dict) -> dict:
 
 
 DAYS_RE = re.compile(r"(\d+)\s*(?:-|\s)?days?\b")
-CASH_UP = re.compile(r"\bcash\b[^.;,]*\b(up|rose|rising|increased|higher|grew)\b")
-CASH_DOWN = re.compile(r"\bcash\b[^.;,]*\b(down|fell|falling|decreased|lower|dropped)\b")
-CYCLE_LONG = re.compile(r"\b(cycle|ccc)\b[^.;,]*\b(longer|lengthened|up|rose|worse)\b"
-                        r"|\b(longer|lengthened)\b[^.;,]*\b(cycle|ccc)\b")
-CYCLE_SHORT = re.compile(r"\b(cycle|ccc)\b[^.;,]*\b(shorter|shortened|down|fell|better)\b"
-                         r"|\b(shorter|shortened)\b[^.;,]*\b(cycle|ccc)\b")
+WORD_SLACK = 3   # a line up to 3 words over its limit passes: rejecting it costs a full rewrite (log 14)
+
+# Direction check (cash up / down, cycle longer / shorter). Each subject's own clause decides: the first
+# direction word after it, before the clause ends or another measure takes over ("the cash conversion cycle
+# lengthened as payable days fell" is a longer cycle, not falling cash; live run 29 Dec, log 14).
+CASH_SUBJ = re.compile(r"(?<!operating )(?<!free )\bcash\b(?!\s+(?:conversion|cycle|flows?|from|generat\w*))")
+CYCLE_SUBJ = re.compile(r"\b(?:cash conversion cycle|cash cycle|conversion cycle|cycle|ccc)\b")
+CLAUSE_END = re.compile(r"[.;,:]|\b(?:as|because|while|but|although|though|since|whereas|after|despite|with|"
+                        r"and|due|driven)\b")
+OTHER_MEASURE = {"receivable", "receivables", "payable", "payables", "stock", "inventory", "dso", "dio", "dpo",
+                 "debtors", "creditors", "profit", "revenue", "sales", "capex", "dividend", "dividends"}
+CASH_WORDS = ({"up", "rose", "risen", "rising", "increased", "higher", "grew", "gained"},
+              {"down", "fell", "fallen", "falling", "decreased", "lower", "dropped", "declined"})
+CYCLE_WORDS = ({"longer", "lengthened", "up", "rose", "risen", "worse", "worsened", "increased", "higher", "slower"},
+               {"shorter", "shortened", "down", "fell", "better", "improved", "decreased", "lower", "faster"})
+
+
+def directions(text: str, subject: re.Pattern, words: tuple[set, set]) -> set[str]:
+    """{'up', 'down'}: the directions the text gives this subject ('a longer cycle' counts too)."""
+    up, down = words
+    found = set()
+    for m in subject.finditer(text):
+        before = re.split(r"[.;,:]", text[max(0, m.start() - 30):m.start()])[-1]
+        prev = (re.findall(r"[a-z]+", before) or [""])[-1]   # the word just before: "longer cash cycle"
+        if prev in up or prev in down:
+            found.add("up" if prev in up else "down")
+        rest = text[m.end():]
+        end = CLAUSE_END.search(rest)
+        for w in re.findall(r"[a-z]+", rest[:end.start()] if end else rest):
+            if w in OTHER_MEASURE:
+                break
+            if w in up or w in down:
+                found.add("up" if w in up else "down")
+                break
+    return found
 
 
 def _signed(a: str | None) -> float:
@@ -108,17 +137,18 @@ def check(wc: dict | None, facts: dict) -> list[dict]:
             errs.append({"rule": "missing_section", "where": where, "detail": "empty"})
             continue
         lim = OVERVIEW_WORDS if k == "overview" else TITLE_WORDS
-        if len(t.split()) > lim:
+        if len(t.split()) > lim + WORD_SLACK:
             errs.append({"rule": "too_long", "where": where, "detail": f"{len(t.split())} words (limit {lim})"})
         low = t.lower()
         for mt in DAYS_RE.finditer(low):
             if int(mt.group(1)) not in allowed_days:
                 errs.append({"rule": "number_not_in_data", "where": where,
                              "detail": f"'{mt.group(0)}' is not a calculated number of days"})
-        if cash_mv < 0 and CASH_UP.search(low) or cash_mv > 0 and CASH_DOWN.search(low):
+        cash_dir, cycle_dir = directions(low, CASH_SUBJ, CASH_WORDS), directions(low, CYCLE_SUBJ, CYCLE_WORDS)
+        if cash_mv < 0 and "up" in cash_dir or cash_mv > 0 and "down" in cash_dir:
             errs.append({"rule": "direction", "where": where,
                          "detail": f"cash {'fell' if cash_mv < 0 else 'rose'} by {amt(abs(cash_mv))}"})
-        if ccc_ch < 0 and CYCLE_LONG.search(low) or ccc_ch > 0 and CYCLE_SHORT.search(low):
+        if ccc_ch < 0 and "up" in cycle_dir or ccc_ch > 0 and "down" in cycle_dir:
             errs.append({"rule": "direction", "where": where,
                          "detail": f"the cash conversion cycle is {abs(ccc_ch)} days "
                                    f"{'shorter' if ccc_ch < 0 else 'longer'}"})

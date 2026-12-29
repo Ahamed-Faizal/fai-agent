@@ -221,6 +221,17 @@ def notice_email(title: str, intro: str, body_text: str):
     return f"[FAI] {title}", _frame(title, intro, body, FOOTER), text
 
 
+RECORDS_FOOTER = ("Synthetic demo data: Falcon Crest Group, Dune & Date Foods and Mirage Sips are fictional. You received "
+                  "this because this address was entered in the FAI demo. No action is needed.")
+
+
+def records_email(title: str, intro: str, summary_rows: list[tuple[str, str]]):
+    """A for-your-records notice with the files attached and no buttons (e.g. the final group pack)."""
+    body = f"<table style='border-collapse:collapse;margin:8px 0 14px'>{_rows(summary_rows)}</table>"
+    text = f"{title}\n\n{intro}\n\n" + "\n".join(f"{k}: {v}" for k, v in summary_rows) + f"\n\n{RECORDS_FOOTER}"
+    return f"[FAI] For your records: {title}", _frame(title, intro, body, RECORDS_FOOTER), text
+
+
 def test_email():
     return notice_email("Test email from FAI", "Email delivery from the FAI app is working.",
                         "If you can read this, Resend, the domain and the Streamlit secrets are set up correctly.")

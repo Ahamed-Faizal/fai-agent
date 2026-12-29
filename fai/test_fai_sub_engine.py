@@ -568,6 +568,38 @@ def _():
     assert any("75 days" in e["detail"] for e in fai_wc.check(wc, prep["payload"]["working_capital"]))
 
 
+@case("Live run 29 Dec (log 14): 'the cash conversion cycle lengthened as payable days fell' is not falling cash",
+      "Challenging")
+def _():
+    import fai_wc
+    ex = PL.DATA / PL.ENTITIES[1200]["versions"][2]["extract"]
+    facts = PL.prepare_sub(ex, PL.demo_assumptions(1200, 2), 2)["payload"]["working_capital"]   # cash up, cycle +10
+    wc = dict(PL.demo_commentary(1200, 2)["working_capital"])
+    dirs = lambda t: [e for e in fai_wc.check({**wc, "overview": t}, facts) if e["rule"] == "direction"]  # noqa: E731
+    assert not dirs("Cash rose by AED 2.27m, but the cash conversion cycle lengthened by 10 days as receivable "
+                    "and stock days rose and payable days fell."), "false rejection is back"
+    assert not dirs("A longer cash cycle of 45 days, though cash rose by AED 2.27m.")
+    assert dirs("Cash fell by AED 2.27m and the cycle is 10 days longer.")        # still catches a wrong cash direction
+    assert dirs("Cash up AED 2.27m; the cash cycle shortened to 45 days.")        # and a wrong cycle direction
+
+
+@case("Live run 29 Dec (log 14): a line up to 3 words over its limit passes; 4 over is rejected", "Challenging")
+def _():
+    import fai_commentary_check as C
+    loc = "sections.revenue.drivers[X].text"
+    assert C.length_errors({}, [(loc, " ".join(["word"] * 31), None)]) == []      # limit 28 + 3
+    assert C.length_errors({}, [(loc, " ".join(["word"] * 32), None)])[0]["rule"] == "too_long"
+
+
+@case("Live run 29 Dec (log 14): the group request asks for working_capital early and says it is required",
+      "Standard")
+def _():
+    text = (Path(__file__).resolve().parent / "prompts" / "fai_grp_commentary_system.md").read_text()
+    schema = text[text.index("## Output"):]
+    assert schema.index('"working_capital"') < schema.index('"actions"')
+    assert "working_capital` object is required" in text
+
+
 if __name__ == "__main__":
     w = max(len(r[1]) for r in results)
     for kind, name, status, detail in results:

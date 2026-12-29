@@ -1161,9 +1161,7 @@ def _run_group_review(auto=False):
     s["emails"] += P.query_emails(rev)
     log("group_review", "FAI Grp. Agent", f"{rev['status']}: {len(rev['discrepancies'])} discrepancies"
         + (" (started automatically: every pack approved)" if auto else ""))
-    if rev["status"] == "Clean":
-        s["auto_cons"] = True  # consolidation is the agent's own work: it starts on the next run of the app
-    elif email_on():  # each query still needs the Group Finance Manager's approval before it goes out
+    if rev["status"] != "Clean" and email_on():  # each query still needs the Group Finance Manager's approval before it goes out
         for i, e in enumerate(s["emails"]):
             if e["status"].startswith("Draft") and f"query-{i}" not in mail_slots():
                 _email_query_request(i, f"query-{i}")
@@ -1230,16 +1228,57 @@ def _build_group_files():
         log("reports_built", "FAI Grp. Agent", "group MIS + BRM")
     except Exception as e:  # noqa: BLE001 - the button on page 4 can build them again
         log("reports_failed", "FAI Grp. Agent", str(e))
+        return
+    _email_group_pack()
+
+
+def _email_group_pack():
+    """The close ends with the final group MIS report and Group BRM deck in the Group Finance Manager's inbox,
+    for the records. Sent once per group pack; skipped when email is off."""
+    s = S()
+    key = f"group-pack-{Path(s['workdir']).name}-{len(s['reviews'])}-{len(s['llm_calls'])}"
+    if not email_on() or not s.get("group_files") or s.get("group_mailed") == key:
+        return
+    att, names = P.pack_attachments(s["group_files"])
+    if not att:
+        return
+    cons, com = s["cons"], s["group"]["commentary"]
+    g = cons["pnl"]["group"]
+    rows = [("Group", f"{P.GROUP['name']} · consolidated"), ("Period", P.PERIOD)]
+    for k, lab in (("revenue", "Revenue YTD"), ("operating_result", "Operating profit YTD")):
+        rows.append((lab, f"{money(g[k]['actual'])} vs budget {money(g[k]['budget'])} "
+                          f"({money(g[k]['variance'], True)})"))
+    rev = s["reviews"][-1]
+    rows += [("Group review", f"{rev['status']} · {len(s['reviews'])} review(s), "
+                              f"{len(rev.get('resolution_log') or [])} item(s) resolved"),
+             ("Commentary check", f"{s['group']['check'].get('status', '–')} · "
+                                  f"{s['group']['check'].get('numbers_checked', 0)} numbers traced"),
+             ("Headline", com["executive_summary"]["headline"])]
+    subj, h, t = mail.records_email(f"{P.GROUP['name']} – group month-end pack {P.PERIOD}",
+                                    f"The month-end close is complete. Attached for your records: the group {names}, "
+                                    "built from the approved subsidiary packs after a clean group review.", rows)
+    r = send_mail(subj, h, t, att, key=key)
+    if r["ok"]:
+        s["group_mailed"] = key
+        log("group_pack_sent", "FAI Grp. Agent", f"group {names} emailed to {P.GROUP['fm']} for the records")
 
 
 def auto_consolidate():
-    """Runs at the top of the app when a clean review has asked for it, on whichever page the user is."""
+    """Runs at the top of every app run, on whichever page the user is: once the latest group review is clean,
+    FAI Grp. Agent consolidates by itself. It is marked done only when the attempt finishes, so a run that is
+    cut short (a click or a refresh while Claude writes) simply starts again on the next run, with no button
+    (live run 29 Dec, log 14: the group pack waited for a click after Mirage Sips v2 was approved)."""
     s = S()
-    if not s.pop("auto_cons", False) or s["group"] is not None or not s["reviews"] \
-            or s["reviews"][-1]["status"] != "Clean":
+    if s["group"] is not None or s.get("group_draft") or not s["reviews"] \
+            or s["reviews"][-1]["status"] != "Clean" or s.get("auto_cons_for") == len(s["reviews"]):
         return
-    with st.status("Group review clean – FAI Grp. Agent is consolidating…", expanded=True) as box:
-        done = _consolidate(box)
+    try:
+        with st.status("Group review clean – FAI Grp. Agent is consolidating…", expanded=True) as box:
+            done = _consolidate(box)
+    except Exception:   # a real error is tried once; Streamlit's rerun/stop signals are not Exceptions
+        s["auto_cons_for"] = len(s["reviews"])
+        raise
+    s["auto_cons_for"] = len(s["reviews"])   # one automatic attempt per review; page 4 can run it again
     if done:
         st.success("Group pack ready: consolidation, group commentary, group MIS and Group BRM deck.")
         st.button("Open the group pack →", type="primary", on_click=go, args=(PAGES[4],), key="auto-cons-open")
@@ -1408,6 +1447,8 @@ def page_cons():
             st.rerun()
     else:
         downloads(s["group_files"], "group")
+        if s.get("group_mailed"):
+            st.caption(f"📧 Emailed to the {P.GROUP['fm']} for the records ({st.session_state.get('mail_to', '')}).")
 
 
 def rtl_markdown(text):

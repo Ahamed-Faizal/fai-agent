@@ -135,11 +135,14 @@ MAX_ITEMS = {"key_messages": 4, "risks_opportunities": 3, "actions": 6, "data_no
 
 
 def length_errors(c: dict, texts) -> list:
+    """Over-length lines. Claude is asked for the limit; up to WORD_SLACK words over still passes, because a
+    rejection costs a full rewrite for a word or two (live run 29 Dec, log 14)."""
+    from fai_wc import WORD_SLACK
     errs = []
     for loc, text, _ in texts:
         n = len(text.split())
         for prefix, lim in WORD_LIMITS:
-            if prefix in loc and n > lim:
+            if prefix in loc and n > lim + WORD_SLACK:
                 errs.append({"rule": "too_long", "where": loc, "detail": f"{n} words (limit {lim})"})
                 break
     counts = {"key_messages": len(c.get("executive_summary", {}).get("key_messages", [])),
@@ -377,6 +380,6 @@ def check_numbers(commentary: dict, payload: dict) -> dict:
     errors += [{"rule": "missing_decision", "where": "actions", "detail": f"candidate {x} has no wording"}
                for x in cand - set(got)]
     for loc, t, _ in texts:
-        if loc.startswith("titles.") and len(t.split()) > 12:
+        if loc.startswith("titles.") and len(t.split()) > 12 + __import__("fai_wc").WORD_SLACK:
             errors.append({"rule": "too_long", "where": loc, "detail": f"{len(t.split())} words (limit 12)"})
     return {"status": "PASS" if not errors else "FAIL", "numbers_checked": n, "errors": errors}

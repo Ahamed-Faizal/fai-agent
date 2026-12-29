@@ -313,7 +313,7 @@ def _():
     assert "direction" in rules({"position_title": "Cash down AED 1.36m to AED 6.58m"})
     assert "direction" in rules({"position_title": "Cash up AED 1.36m; the cash cycle is shorter at 68 days"})
     assert "number_not_in_data" in rules({"ledgers_title": "Saffron Bay owes AED 1.15m over 120 days"})
-    assert "too_long" in rules({"cash_title": " ".join(["word"] * 15)})
+    assert "too_long" in rules({"cash_title": " ".join(["word"] * 18)})   # 14 words + 3 of slack
     assert "missing_section" in rules({"overview": ""})
     assert fai_wc.check(None, facts)[0]["rule"] == "missing_section"
 

@@ -137,6 +137,15 @@ def _():
     assert [a["filename"] for a in f.calls[0][1]["attachments"]] == ["Co - MIS Oct-2026.html", "Co - BRM Oct-2026.pptx"]
 
 
+@case("Group pack for the records: notice with the summary, no approval buttons")
+def _():
+    subj, h, t = M.records_email("Falcon Crest Group – group month-end pack YTD Oct-2026 (P10)",
+                                 "The month-end close is complete.", [("Group review", "Clean")])
+    assert subj.startswith("[FAI] For your records:") and "Falcon Crest Group" in subj
+    assert "Group review" in h and "Clean" in h and "approval=" not in h and "approval=" not in t
+    assert "No action is needed" in t
+
+
 if __name__ == "__main__":
     w = max(len(r[1]) for r in results)
     for kind, name, status, detail in results:
