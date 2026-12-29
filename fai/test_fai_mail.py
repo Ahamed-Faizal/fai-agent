@@ -146,6 +146,17 @@ def _():
     assert "No action is needed" in t
 
 
+@case("One-click approval: the email says Approve takes effect on the click; the link carries action=approve")
+def _():
+    subj, h, t = M.approval_email(CFG, "tok-9", "Finance Manager, Mirage Sips", "Mirage Sips v2", "Please review.",
+                                  [("Period", "YTD Oct-2026")])
+    assert "approval=tok-9&amp;action=approve" in h or "approval=tok-9&action=approve" in h
+    assert "Approve takes effect when you click it" in t and "where you confirm" not in t
+    store = M.ApprovalStore()
+    tok = store.create("s1", "pack", "1200-v2", "fm@example.com", {"title": "x", "role": "FM", "rows": []})
+    assert store.decide(tok, "approve")[0] and not store.decide(tok, "approve")[0]   # a second click changes nothing
+
+
 if __name__ == "__main__":
     w = max(len(r[1]) for r in results)
     for kind, name, status, detail in results:

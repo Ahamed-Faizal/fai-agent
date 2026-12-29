@@ -1612,19 +1612,30 @@ def page_approval(token: str):
                 + (f" Comment: {it['comment']}" if it.get("comment") else ""))
         return
     want = st.query_params.get("action", "approve")
+    if want == "approve":
+        # One click: the Approve button in the email is the approval. The waiting FAI session picks it up
+        # within seconds and moves on. (Send back still opens a form, because it needs a comment.)
+        ok, msg = approval_store().decide(token, "approve")
+        if ok:
+            st.success(f"Approved by {sm['role']}. FAI has moved on – you can close this tab.")
+            at = (approval_store().get(token) or {}).get("decided_at") or ""
+            st.caption(f"Recorded at {at[:16].replace('T', ' ')} UTC from the email link.")
+        else:
+            st.error(msg)
+        return
     c1, c2 = st.columns(2)
     with c1:
-        st.markdown("**Approve**")
-        if st.button("Confirm approval", type="primary" if want == "approve" else "secondary"):
-            ok, msg = approval_store().decide(token, "approve")
-            (st.success if ok else st.error)("Approved. FAI has moved on – you can close this tab." if ok else msg)
-    with c2:
         st.markdown("**Send back**")
         why = st.text_area("What needs to change?", key="sendback-why",
                            placeholder="e.g. Recheck the payroll accrual for September")
-        if st.button("Send back", type="primary" if want == "send_back" else "secondary", disabled=not why):
+        if st.button("Send back", type="primary", disabled=not why):
             ok, msg = approval_store().decide(token, "send_back", why)
             (st.success if ok else st.error)("Sent back with your comment. You can close this tab." if ok else msg)
+    with c2:
+        st.markdown("**Approve instead**")
+        if st.button("Approve"):
+            ok, msg = approval_store().decide(token, "approve")
+            (st.success if ok else st.error)("Approved. FAI has moved on – you can close this tab." if ok else msg)
 
 
 # ------------------------------------------------------------------ main

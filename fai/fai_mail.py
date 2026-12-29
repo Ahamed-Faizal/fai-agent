@@ -195,7 +195,7 @@ def _frame(title, intro, body_html, footer):
 
 
 FOOTER = ("Synthetic demo data: Falcon Crest Group, Dune & Date Foods and Mirage Sips are fictional. You received "
-          "this because this address was entered in the FAI demo. The buttons open FAI, where you confirm.")
+          "this because this address was entered in the FAI demo. Approve takes effect when you click it; Send back opens FAI so you can add a comment.")
 
 
 def approval_email(cfg: MailConfig, token: str, role: str, title: str, intro: str,
